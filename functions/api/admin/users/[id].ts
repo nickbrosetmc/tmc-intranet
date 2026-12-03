@@ -1,7 +1,7 @@
 import { isResponse, requireAdmin } from "../../../lib/admin";
 import type { Env } from "../../../lib/auth";
-import { getDb } from "../../../db";
-import { deleteUser, updateUserRole } from "../../../db/admin";
+import { getDb, getUserByEmail } from "../../../db";
+import { removeUser, updateUserRole } from "../../../db/admin";
 
 function parseId(params: Record<string, string | string[]>): number | null {
   const raw = params.id;
@@ -53,6 +53,9 @@ export const onRequestDelete: PagesFunction<Env> = async ({
   if (!id) return Response.json({ error: "Invalid id" }, { status: 400 });
 
   const db = getDb(env.DB);
-  await deleteUser(db, id);
-  return Response.json({ ok: true });
+  const actor = await getUserByEmail(db, session.email);
+  if (!actor) return Response.json({ error: "Account not found" }, { status: 401 });
+  const result = await removeUser(db, id, actor.id);
+  if (!result.ok) return Response.json({ error: result.error }, { status: 409 });
+  return Response.json(result);
 };
