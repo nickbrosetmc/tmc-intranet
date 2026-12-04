@@ -415,10 +415,14 @@ export interface ClientGroup {
 }
 
 /**
- * Split items into per-client groups. Ordered by what needs attention first:
- * clients with overdue work, then by how much is open, then alphabetically so
- * the list is stable when everything is healthy. Internal work sorts last
- * regardless, since it is not a client commitment.
+ * Split items into per-client groups, alphabetically by client, with
+ * internal work last since it is not a client commitment.
+ *
+ * The order deliberately ignores counts. It used to put clients with more
+ * open or overdue work first, so approving one post shrank a client's count
+ * and moved the client down the list mid-review; alphabetical keeps every
+ * client where it was while its posts are worked through. Each group's
+ * header still shows its count, and overdue work keeps its own bucket.
  */
 export function groupByClient(
   items: WeekItem[],
@@ -446,10 +450,8 @@ export function groupByClient(
   }
 
   return groups.sort((a, b) => {
-    if (a.clientId === NO_CLIENT) return 1;
+    if (a.clientId === NO_CLIENT) return b.clientId === NO_CLIENT ? 0 : 1;
     if (b.clientId === NO_CLIENT) return -1;
-    if (a.overdue !== b.overdue) return b.overdue - a.overdue;
-    if (a.open !== b.open) return b.open - a.open;
-    return a.clientName.localeCompare(b.clientName);
+    return a.clientName.localeCompare(b.clientName, undefined, { sensitivity: "base" });
   });
 }

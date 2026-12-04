@@ -309,7 +309,8 @@ function ClientFilter({
 
 /**
  * Everything open, split into one section per client, so a whole client's
- * work can be batched in one sitting. Clients with overdue work come first.
+ * work can be batched in one sitting. Clients are alphabetical, so a section
+ * stays put while its work is completed.
  */
 function ByClientView({
   data,
@@ -922,7 +923,7 @@ function PostRow({
   }
 
   return (
-    <li className="px-4 py-3 flex items-start gap-3">
+    <li className="px-4 py-3 flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-2">
       <Link2
         size={18}
         className="mt-0.5 shrink-0 text-tmc-gold-dark"
@@ -979,7 +980,10 @@ function PostRow({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-2 shrink-0 self-center">
+      {/* On a phone the controls drop to their own line under the post
+          (indented past the icon), so the title and details get the full
+          width instead of a narrow column beside them. */}
+      <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto pl-[30px] sm:pl-0 sm:self-center">
         <Select
           value={post.status}
           onValueChange={(v) => setStatus(v as PostStatus)}
