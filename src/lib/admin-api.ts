@@ -66,8 +66,12 @@ export const adminUsers = {
       method: "PATCH",
       body: JSON.stringify({ role }),
     }),
+  /** Deletes someone with no history; deactivates anyone else (see removeUser). */
   remove: (id: number) =>
-    jsonRequest<{ ok: true }>(`/api/admin/users/${id}`, {
+    jsonRequest<
+      | { ok: true; outcome: "deleted" }
+      | { ok: true; outcome: "deactivated"; unassignedPosts: number; reassignedTasks: number }
+    >(`/api/admin/users/${id}`, {
       method: "DELETE",
     }),
 };

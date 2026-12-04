@@ -1,13 +1,18 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
   announcements,
+  apiTokens,
   appGroups,
   apps,
   appLaunches,
   clients,
   clientUserClients,
   clientUsers,
+  contentPosts,
+  contentSettings,
+  jobEligibility,
   recurringClients,
+  tasks,
   users,
   type AnnouncementRow,
   type AppGroupRow,
@@ -60,8 +65,107 @@ export async function updateUserRole(
   await db.update(users).set({ role }).where(eq(users.id, id)).run();
 }
 
-export async function deleteUser(db: DB, id: number): Promise<void> {
-  await db.delete(users).where(eq(users.id, id)).run();
+export type RemoveUserResult =
+  | { ok: true; outcome: "deleted" }
+  | { ok: true; outcome: "deactivated"; unassignedPosts: number; reassignedTasks: number }
+  | { ok: false; error: string };
+
+/**
+ * Takes a team member out of the portal. Someone with no history is deleted
+ * outright. Anyone else is deactivated instead, because their content posts,
+ * shifts, time off and launches all point at them and should stay credited:
+ * the email is rewritten to *@deactivated.local (the convention from account
+ * merges), which ends sign-in and hides them from listAllUsers and every
+ * picker, while their row stays for the history.
+ *
+ * Deactivating also revokes their API tokens, takes them off the time clock,
+ * returns their unfinished content posts to unassigned, hands their open
+ * tasks (which must have an assignee) to the admin removing them, and clears
+ * them as the default post assignee.
+ */
+export async function removeUser(
+  db: DB,
+  id: number,
+  actingUserId: number,
+): Promise<RemoveUserResult> {
+  if (id === actingUserId) return { ok: false, error: "You can't remove yourself." };
+  const user = await db.select().from(users).where(eq(users.id, id)).get();
+  if (!user || user.email.endsWith("@deactivated.local")) {
+    return { ok: false, error: "That user doesn't exist." };
+  }
+  if (user.role === "admin") {
+    const admins = await db
+      .select({ c: sql<number>`COUNT(*)` })
+      .from(users)
+      .where(and(eq(users.role, "admin"), sql`${users.email} NOT LIKE '%@deactivated.local'`))
+      .get();
+    if ((admins?.c ?? 0) <= 1) return { ok: false, error: "They're the only admin left." };
+  }
+
+  // Everything that points at a user, apart from time clock eligibility and
+  // API tokens, which are cleared either way.
+  const history = await db.get<{ n: number }>(sql`
+    SELECT
+      (SELECT COUNT(*) FROM app_launches WHERE user_id = ${id}) +
+      (SELECT COUNT(*) FROM content_posts WHERE assigned_to = ${id} OR reviewer_id = ${id} OR edit_requested_by = ${id}) +
+      (SELECT COUNT(*) FROM tasks WHERE assignee_id = ${id} OR created_by = ${id}) +
+      (SELECT COUNT(*) FROM time_clock_shifts WHERE user_id = ${id} OR approved_by = ${id}) +
+      (SELECT COUNT(*) FROM time_off_requests WHERE user_id = ${id} OR decided_by = ${id}) +
+      (SELECT COUNT(*) FROM announcements WHERE created_by = ${id}) +
+      (SELECT COUNT(*) FROM users WHERE invited_by = ${id}) +
+      (SELECT COUNT(*) FROM finance_settings WHERE updated_by = ${id}) +
+      (SELECT COUNT(*) FROM calculator_settings WHERE updated_by = ${id}) +
+      (SELECT COUNT(*) FROM site_submissions WHERE published_by = ${id}) +
+      (SELECT COUNT(*) FROM site_requests WHERE handled_by = ${id}) AS n
+  `);
+
+  if ((history?.n ?? 0) === 0) {
+    await db.batch([
+      db.delete(apiTokens).where(eq(apiTokens.userId, id)),
+      db.delete(jobEligibility).where(eq(jobEligibility.userId, id)),
+      db.delete(users).where(eq(users.id, id)),
+    ]);
+    return { ok: true, outcome: "deleted" };
+  }
+
+  const openPosts = and(eq(contentPosts.assignedTo, id), sql`${contentPosts.status} <> 'completed'`);
+  const openTasks = and(
+    eq(tasks.assigneeId, id),
+    sql`${tasks.status} IN ('pending', 'in_progress')`,
+  );
+  const [posts, openTaskCount] = await Promise.all([
+    db.select({ c: sql<number>`COUNT(*)` }).from(contentPosts).where(openPosts).get(),
+    db.select({ c: sql<number>`COUNT(*)` }).from(tasks).where(openTasks).get(),
+  ]);
+  const label = user.name ?? user.email.split("@")[0];
+
+  // One batch, so a failure part way leaves nothing half done.
+  await db.batch([
+    db.update(contentPosts).set({ assignedTo: null }).where(openPosts),
+    db.update(tasks).set({ assigneeId: actingUserId }).where(openTasks),
+    db
+      .update(apiTokens)
+      .set({ revokedAt: sql`CURRENT_TIMESTAMP` })
+      .where(and(eq(apiTokens.userId, id), sql`${apiTokens.revokedAt} IS NULL`)),
+    db.delete(jobEligibility).where(eq(jobEligibility.userId, id)),
+    db
+      .delete(contentSettings)
+      .where(and(eq(contentSettings.key, "default_post_assignee_id"), eq(contentSettings.value, String(id)))),
+    db
+      .update(users)
+      .set({
+        email: `deactivated-id${id}@deactivated.local`,
+        name: `${label} (deactivated)`,
+        role: "user",
+      })
+      .where(eq(users.id, id)),
+  ]);
+  return {
+    ok: true,
+    outcome: "deactivated",
+    unassignedPosts: posts?.c ?? 0,
+    reassignedTasks: openTaskCount?.c ?? 0,
+  };
 }
 
 // ─── Apps ────────────────────────────────────────────────────────────────

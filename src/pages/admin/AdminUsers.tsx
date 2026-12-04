@@ -301,11 +301,24 @@ function UserRow({ user, onChanged }: { user: AdminUser; onChanged: () => void }
 
   async function remove() {
     try {
-      await adminUsers.remove(user.id);
-      toast.success(`Removed ${user.email}`);
+      const r = await adminUsers.remove(user.id);
+      const who = user.name ?? user.email;
+      if (r.outcome === "deleted") {
+        toast.success(`Removed ${who}`);
+      } else {
+        const handedBack = [
+          r.unassignedPosts &&
+            `${r.unassignedPosts} open ${r.unassignedPosts === 1 ? "post is" : "posts are"} now unassigned`,
+          r.reassignedTasks &&
+            `${r.reassignedTasks} open ${r.reassignedTasks === 1 ? "task moved" : "tasks moved"} to you`,
+        ].filter(Boolean);
+        toast.success(
+          `Removed ${who}. Their history stays.` + (handedBack.length ? ` ${handedBack.join("; ")}.` : ""),
+        );
+      }
       onChanged();
     } catch (e) {
-      toast.error(`Delete failed: ${(e as Error).message}`);
+      toast.error(`Couldn't remove: ${(e as Error).message}`);
     }
   }
 
@@ -345,7 +358,9 @@ function UserRow({ user, onChanged }: { user: AdminUser; onChanged: () => void }
             <AlertDialogHeader>
               <AlertDialogTitle>Remove {user.email}?</AlertDialogTitle>
               <AlertDialogDescription>
-                They'll lose access immediately. Their launch history is kept.
+                They lose access right away and drop off every list of people. Everything
+                they did (content posts, time, launches) stays, credited to them. Their
+                unfinished posts go back to unassigned.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
