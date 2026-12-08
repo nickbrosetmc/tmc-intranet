@@ -274,6 +274,7 @@ export type NewExpenseCategoryRow = typeof expenseCategories.$inferInsert;
 export const recurringClients = sqliteTable("recurring_clients", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
+  /** Dollars, to the cent: SQLite keeps 708.33 as it is in this INTEGER column, and drizzle reads it back unchanged. */
   monthlyAmount: integer("monthly_amount").notNull(),
   paymentMethodId: integer("payment_method_id").references(() => paymentMethods.id),
   invoiceDay: integer("invoice_day"),
@@ -338,6 +339,7 @@ export const clientRateChanges = sqliteTable("client_rate_changes", {
     .notNull()
     .references(() => recurringClients.id),
   effectiveDate: text("effective_date").notNull(),
+  /** Dollars, to the cent, like recurring_clients.monthly_amount. */
   fromAmount: integer("from_amount").notNull(),
   toAmount: integer("to_amount").notNull(),
   /** A new term (0, 6 or 12) starting on effectiveDate; null leaves it alone. */

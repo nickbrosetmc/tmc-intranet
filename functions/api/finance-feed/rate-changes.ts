@@ -50,7 +50,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const client = await getRecurringClient(db, clientId);
   if (!client) return Response.json({ error: "That client isn't in the Tech Hub" }, { status: 404 });
 
-  const rounded = Math.round(toAmount);
+  const rounded = Math.round(toAmount * 100) / 100;
   const same = await db
     .select()
     .from(clientRateChanges)
