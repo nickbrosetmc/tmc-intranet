@@ -73,7 +73,6 @@ import {
   type OneOffInvoice,
   type OneTimeExpense,
   type RecurringClient,
-  type RecurringExpense,
   type SentReminder,
 } from "@/lib/finance";
 import { todayYmd } from "@/lib/tasks";
@@ -657,22 +656,23 @@ export function FinanceLifetimePage() {
 }
 
 export function FinanceExpensesPage() {
-  const { d, monthIso, refresh } = useFinance();
+  const { d, monthIso } = useFinance();
   const summary = useMemo(() => (d ? computeSummary(d, monthIso) : null), [d, monthIso]);
   if (!d || !summary) return <FinanceLoading />;
   return (
     <div className="space-y-6">
       <AdminPageHeader
         title="Expenses"
-        description="What goes out every month: operating costs and payroll."
+        description="What goes out every month: operating costs and payroll. Added and edited in TMC Finance."
+        actions={<EditInFinance label="Add or edit expenses in TMC Finance" path="/expenses" />}
       />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <StatCard label="Monthly expenses" value={fmtMoney(summary.monthlyExpenses)} subtitle="operating + payroll" />
         <StatCard label="Operating" value={fmtMoney(summary.monthlyOperating)} subtitle="a month" />
         <StatCard label="Payroll" value={fmtMoney(summary.monthlyPayroll)} subtitle="a month" />
       </div>
-      <RecurringExpensesTable d={d} onChanged={refresh} variant="operating" />
-      <RecurringExpensesTable d={d} onChanged={refresh} variant="payroll" />
+      <RecurringExpensesTable d={d} variant="operating" />
+      <RecurringExpensesTable d={d} variant="payroll" />
     </div>
   );
 }
@@ -1868,15 +1868,8 @@ export function InvoiceDialog({
 
 // ─── Recurring expenses ──────────────────────────────────────────────────
 
-function RecurringExpensesTable({
-  d,
-  onChanged,
-  variant,
-}: {
-  d: FinanceDashboard;
-  onChanged: () => void;
-  variant: "operating" | "payroll";
-}) {
+/** Read-only: expenses are added and edited in TMC Finance. */
+function RecurringExpensesTable({ d, variant }: { d: FinanceDashboard; variant: "operating" | "payroll" }) {
   const catById = new Map(d.categories.map((c) => [c.id, c]));
   const payrollId = payrollCategoryId(d);
   const filtered = d.recurringExpenses.filter((e) => {
@@ -1896,7 +1889,6 @@ function RecurringExpensesTable({
           <CardTitle className="text-base">{title}</CardTitle>
           <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>
         </div>
-        <RecurringExpenseDialog mode="create" d={d} onSaved={onChanged} defaultPayroll={variant === "payroll"} />
       </CardHeader>
       <CardContent>
         <Table>
@@ -1907,13 +1899,12 @@ function RecurringExpensesTable({
               <TableHead className="text-right">Monthly</TableHead>
               <TableHead>Pay day</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center text-muted-foreground py-6">
+                <TableCell colSpan={5} className="text-center text-muted-foreground py-6">
                   {variant === "payroll"
                     ? "No payroll items yet."
                     : "No operating expenses yet."}
@@ -1935,17 +1926,6 @@ function RecurringExpensesTable({
                     <TableCell className="text-sm">
                       {e.isActive ? "Active" : "Inactive"}
                     </TableCell>
-                    <TableCell className="text-right space-x-1">
-                      <RecurringExpenseDialog mode="edit" expense={e} d={d} onSaved={onChanged} />
-                      <DeleteAlert
-                        title={`Remove ${e.name}?`}
-                        onConfirm={async () => {
-                          await finance.deleteRecurringExpense(e.id);
-                          toast.success("Deleted");
-                          onChanged();
-                        }}
-                      />
-                    </TableCell>
                   </TableRow>
                 );
               })
@@ -1955,152 +1935,12 @@ function RecurringExpensesTable({
                 {variant === "payroll" ? "Total payroll" : "Total operating"}
               </TableCell>
               <TableCell className="text-right tabular-nums text-red-700">{fmtMoney(total)}</TableCell>
-              <TableCell colSpan={3}></TableCell>
+              <TableCell colSpan={2}></TableCell>
             </TableRow>
           </TableBody>
         </Table>
       </CardContent>
     </Card>
-  );
-}
-
-function RecurringExpenseDialog({
-  mode,
-  expense,
-  d,
-  onSaved,
-  defaultPayroll,
-}: {
-  mode: "create" | "edit";
-  expense?: RecurringExpense;
-  d: FinanceDashboard;
-  onSaved: () => void;
-  defaultPayroll?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const payrollId = payrollCategoryId(d);
-  const [form, setForm] = useState({
-    name: expense?.name ?? "",
-    monthlyAmount: expense?.monthlyAmount ?? 0,
-    categoryId:
-      expense?.categoryId ?? (defaultPayroll && payrollId != null ? payrollId : null),
-    paymentDay: expense?.paymentDay ?? 1,
-    isActive: expense?.isActive ?? true,
-    notes: expense?.notes ?? "",
-  });
-  const [saving, setSaving] = useState(false);
-
-  async function submit() {
-    if (!form.name.trim() || !form.monthlyAmount) {
-      toast.error("Name and amount required");
-      return;
-    }
-    setSaving(true);
-    try {
-      const payload = {
-        name: form.name,
-        monthlyAmount: form.monthlyAmount,
-        categoryId: form.categoryId,
-        paymentDay: form.paymentDay,
-        isActive: form.isActive,
-        notes: form.notes || null,
-      };
-      if (mode === "create") {
-        await finance.createRecurringExpense(payload);
-        toast.success("Expense added");
-      } else {
-        await finance.updateRecurringExpense(expense!.id, payload);
-        toast.success("Saved");
-      }
-      setOpen(false);
-      onSaved();
-    } catch (e) {
-      toast.error(`Save failed: ${(e as Error).message}`);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {mode === "create" ? (
-          <Button className="bg-tmc-gold text-tmc-dark hover:bg-tmc-gold-dark" size="sm">
-            Add expense
-          </Button>
-        ) : (
-          <Button size="sm" variant="ghost">Edit</Button>
-        )}
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{mode === "create" ? "Add recurring expense" : `Edit ${expense?.name}`}</DialogTitle>
-        </DialogHeader>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5 col-span-2">
-            <Label>Name</Label>
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Monthly amount ($)</Label>
-            <Input
-              type="number"
-              value={form.monthlyAmount}
-              onChange={(e) => setForm({ ...form, monthlyAmount: Number(e.target.value) || 0 })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Payment day (1–31)</Label>
-            <Input
-              type="number"
-              min={1}
-              max={31}
-              value={form.paymentDay}
-              onChange={(e) => setForm({ ...form, paymentDay: Number(e.target.value) || 1 })}
-            />
-          </div>
-          <div className="space-y-1.5 col-span-2">
-            <Label>Category</Label>
-            <Select
-              value={form.categoryId != null ? String(form.categoryId) : "none"}
-              onValueChange={(v) =>
-                setForm({ ...form, categoryId: v === "none" ? null : Number(v) })
-              }
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">— uncategorized —</SelectItem>
-                {d.categories.map((c) => (
-                  <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5 col-span-2">
-            <Label>Notes</Label>
-            <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          </div>
-          <label className="flex items-center gap-2 col-span-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.isActive}
-              onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-            />
-            Active (counted in monthly expenses + cashflow)
-          </label>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button
-            onClick={submit}
-            disabled={saving}
-            className="bg-tmc-gold text-tmc-dark hover:bg-tmc-gold-dark"
-          >
-            {saving ? "Saving…" : "Save"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

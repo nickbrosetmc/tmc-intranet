@@ -1,13 +1,14 @@
 // The TMC Finance app's access to the hub. Two secrets, each shared with
 // that app alone, and neither a person's session nor an agent API token:
 //   FINANCE_FEED_TOKEN  reads the Finance pages' data (/api/finance-feed)
-//   FINANCE_WRITE_TOKEN adds and edits clients and their rate changes, and
-//                       nothing else
+//   FINANCE_WRITE_TOKEN adds and edits clients, their rate changes and the
+//                       monthly expenses, and nothing else
 // Deleting a secret turns its routes off (404), so reading can stay on
 // while writing is off.
 //
-// Clients, what they pay and their contracts are edited in TMC Finance, which
-// writes them here; the hub's own client endpoints refuse those edits.
+// Clients, what they pay and their contracts, and the monthly expenses, are
+// edited in TMC Finance, which writes them here; the hub's own endpoints
+// refuse those edits.
 
 import type { Env } from "./auth";
 
@@ -25,13 +26,13 @@ export async function financeAppDenied(request: Request, env: Env, access: Acces
   return null;
 }
 
-/** Where clients are edited now, for the hub's refusals and links. */
+/** Where clients and expenses are edited now, for the hub's refusals and links. */
 export const FINANCE_APP_URL = "https://finance.tmctechhub.com";
 
-/** The hub's answer to an edit TMC Finance owns. */
-export function editedInFinance(what: string): Response {
+/** The hub's answer to an edit TMC Finance owns; `path` is the page there that makes it. */
+export function editedInFinance(what: string, path = "/clients"): Response {
   return Response.json(
-    { error: `${what} in TMC Finance now (${FINANCE_APP_URL}/clients).`, code: "edited_in_finance" },
+    { error: `${what} in TMC Finance now (${FINANCE_APP_URL}${path}).`, code: "edited_in_finance" },
     { status: 403 },
   );
 }
