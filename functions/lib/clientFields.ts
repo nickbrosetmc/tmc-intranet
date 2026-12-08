@@ -23,7 +23,8 @@ export function parseClientFields(body: Record<string, unknown>): FieldsResult {
     if (typeof body.monthlyAmount !== "number" || !Number.isFinite(body.monthlyAmount)) {
       return fail("Invalid monthly amount");
     }
-    f.monthlyAmount = Math.round(body.monthlyAmount);
+    // To the cent: a retainer can be, say, an upfront price split by month.
+    f.monthlyAmount = Math.round(body.monthlyAmount * 100) / 100;
   }
   if (has("paymentMethodId")) {
     if (body.paymentMethodId !== null && typeof body.paymentMethodId !== "number") {
