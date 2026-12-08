@@ -531,21 +531,7 @@ export const finance = {
       method: "POST",
     }),
 
-  // Recurring expenses
-  createRecurringExpense: (data: Partial<RecurringExpense>) =>
-    jsonReq<{ expense: RecurringExpense }>("/api/admin/finance/recurring-expenses", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-  updateRecurringExpense: (id: number, data: Partial<RecurringExpense>) =>
-    jsonReq<{ ok: true }>(`/api/admin/finance/recurring-expenses/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    }),
-  deleteRecurringExpense: (id: number) =>
-    jsonReq<{ ok: true }>(`/api/admin/finance/recurring-expenses/${id}`, {
-      method: "DELETE",
-    }),
+  // Recurring expenses are added and edited in TMC Finance.
 
   // One-time expenses
   createOneTime: (data: Partial<OneTimeExpense>) =>
