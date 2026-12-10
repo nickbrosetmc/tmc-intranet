@@ -16,6 +16,18 @@ export const users = sqliteTable("users", {
   invitedBy: integer("invited_by").references((): any => users.id),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   lastSignedIn: text("last_signed_in"),
+  /** Gets the 9am weekday task digest email; see migration 0045. */
+  dailyDigest: integer("daily_digest", { mode: "boolean" }).notNull().default(false),
+});
+
+/** One row per digest email sent, one per person per day. */
+export const digestSends = sqliteTable("digest_sends", {
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  sentOn: text("sent_on").notNull(),
+  itemCount: integer("item_count").notNull(),
+  sentAt: text("sent_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
 export type UserRow = typeof users.$inferSelect;

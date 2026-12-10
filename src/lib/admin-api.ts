@@ -12,6 +12,8 @@ export interface AdminUser {
   invitedBy: number | null;
   createdAt: string;
   lastSignedIn: string | null;
+  /** Gets the 9am weekday task digest email. */
+  dailyDigest: boolean;
 }
 
 export interface AnalyticsSummary {
@@ -65,6 +67,11 @@ export const adminUsers = {
     jsonRequest<{ ok: true }>(`/api/admin/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ role }),
+    }),
+  setDailyDigest: (id: number, dailyDigest: boolean) =>
+    jsonRequest<{ ok: true }>(`/api/admin/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ dailyDigest }),
     }),
   /** Deletes someone with no history; deactivates anyone else (see removeUser). */
   remove: (id: number) =>

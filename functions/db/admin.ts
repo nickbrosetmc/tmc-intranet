@@ -65,6 +65,10 @@ export async function updateUserRole(
   await db.update(users).set({ role }).where(eq(users.id, id)).run();
 }
 
+export async function setUserDailyDigest(db: DB, id: number, on: boolean): Promise<void> {
+  await db.update(users).set({ dailyDigest: on }).where(eq(users.id, id)).run();
+}
+
 export type RemoveUserResult =
   | { ok: true; outcome: "deleted" }
   | { ok: true; outcome: "deactivated"; unassignedPosts: number; reassignedTasks: number }
@@ -157,6 +161,7 @@ export async function removeUser(
         email: `deactivated-id${id}@deactivated.local`,
         name: `${label} (deactivated)`,
         role: "user",
+        dailyDigest: false,
       })
       .where(eq(users.id, id)),
   ]);

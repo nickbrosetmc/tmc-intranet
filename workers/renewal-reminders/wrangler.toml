@@ -1,4 +1,4 @@
-# Daily trigger for renewal reminder emails. See index.ts.
+# The portal's clock: the daily job and the task digest. See index.ts.
 # Deploy:  npx wrangler deploy --config workers/renewal-reminders/wrangler.toml
 # Secret:  npx wrangler secret put CRON_SECRET --config workers/renewal-reminders/wrangler.toml
 #          (the same value as the tmc-intranet Pages project's CRON_SECRET)
@@ -11,9 +11,10 @@ workers_dev = false
 preview_urls = false
 
 [triggers]
-# 13:00 UTC: 8 or 9am across US time zones, so "today" is the same date
-# whether it's read in UTC or locally.
-crons = ["0 13 * * *"]
+# 13:00 UTC: the daily job (morning across the US, so "today" is the same
+# date in UTC and locally). 14:00 and 15:00 UTC: the task digest, which only
+# sends on whichever of the two is 9am Central. See index.ts.
+crons = ["0 13 * * *", "0 14 * * *", "0 15 * * *"]
 
 [vars]
 PORTAL_URL = "https://portal.tmctechhub.com"

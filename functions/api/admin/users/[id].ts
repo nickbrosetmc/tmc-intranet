@@ -1,7 +1,7 @@
 import { isResponse, requireAdmin } from "../../../lib/admin";
 import type { Env } from "../../../lib/auth";
 import { getDb, getUserByEmail } from "../../../db";
-import { removeUser, updateUserRole } from "../../../db/admin";
+import { removeUser, setUserDailyDigest, updateUserRole } from "../../../db/admin";
 
 function parseId(params: Record<string, string | string[]>): number | null {
   const raw = params.id;
@@ -12,6 +12,7 @@ function parseId(params: Record<string, string | string[]>): number | null {
 
 interface PatchBody {
   role?: "user" | "admin";
+  dailyDigest?: boolean;
 }
 
 export const onRequestPatch: PagesFunction<Env> = async ({
@@ -32,12 +33,19 @@ export const onRequestPatch: PagesFunction<Env> = async ({
     return Response.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  if (body.role !== "user" && body.role !== "admin") {
+  if (body.role === undefined && body.dailyDigest === undefined) {
+    return Response.json({ error: "Nothing to change" }, { status: 400 });
+  }
+  if (body.role !== undefined && body.role !== "user" && body.role !== "admin") {
     return Response.json({ error: "role must be user or admin" }, { status: 400 });
+  }
+  if (body.dailyDigest !== undefined && typeof body.dailyDigest !== "boolean") {
+    return Response.json({ error: "dailyDigest must be true or false" }, { status: 400 });
   }
 
   const db = getDb(env.DB);
-  await updateUserRole(db, id, body.role);
+  if (body.role !== undefined) await updateUserRole(db, id, body.role);
+  if (body.dailyDigest !== undefined) await setUserDailyDigest(db, id, body.dailyDigest);
   return Response.json({ ok: true });
 };
 
