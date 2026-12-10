@@ -160,6 +160,7 @@ export function TasksPage() {
           <p className="text-sm text-muted-foreground mt-1">
             What's on your plate. Assign work, track time, link to content.
           </p>
+          <DigestToggle />
         </div>
         <CreateTaskDialog
           data={data}
@@ -304,6 +305,53 @@ function ClientFilter({
         </Select>
       </div>
     </div>
+  );
+}
+
+/**
+ * The signed-in person's own switch for the daily digest: a 9am weekday
+ * email of their open work (see functions/lib/digest.ts).
+ */
+function DigestToggle() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/preferences")
+      .then((r) => (r.ok ? (r.json() as Promise<{ dailyDigest: boolean }>) : null))
+      .then((p) => p && setOn(p.dailyDigest))
+      .catch(() => {});
+  }, []);
+
+  async function change(next: boolean) {
+    setSaving(true);
+    try {
+      const r = await fetch("/api/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dailyDigest: next }),
+      });
+      if (!r.ok) throw new Error(`${r.status}`);
+      setOn(next);
+      toast.success(next ? "You'll get your tasks by email at 9am on weekdays" : "Daily digest off");
+    } catch (e) {
+      toast.error(`Couldn't save: ${(e as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (on == null) return null;
+  return (
+    <label className="mt-2 inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+      <input
+        type="checkbox"
+        checked={on}
+        disabled={saving}
+        onChange={(e) => void change(e.target.checked)}
+      />
+      Email me my open tasks at 9am on weekdays
+    </label>
   );
 }
 

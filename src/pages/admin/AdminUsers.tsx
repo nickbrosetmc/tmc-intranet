@@ -77,19 +77,20 @@ export function AdminUsers() {
               <TableHead>Name</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Last sign-in</TableHead>
+              <TableHead title="The 9am weekday email of their open tasks">Daily digest</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {users === null ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-muted-foreground py-6">
+                <TableCell colSpan={6} className="text-center text-muted-foreground py-6">
                   {loading ? "Loading…" : "—"}
                 </TableCell>
               </TableRow>
             ) : users.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-muted-foreground py-6">
+                <TableCell colSpan={6} className="text-center text-muted-foreground py-6">
                   No users yet.
                 </TableCell>
               </TableRow>
@@ -299,6 +300,16 @@ function UserRow({ user, onChanged }: { user: AdminUser; onChanged: () => void }
     }
   }
 
+  async function setDigest(on: boolean) {
+    try {
+      await adminUsers.setDailyDigest(user.id, on);
+      toast.success(`Daily digest ${on ? "on" : "off"} for ${user.name ?? user.email}`);
+      onChanged();
+    } catch (e) {
+      toast.error(`Update failed: ${(e as Error).message}`);
+    }
+  }
+
   async function remove() {
     try {
       const r = await adminUsers.remove(user.id);
@@ -347,6 +358,17 @@ function UserRow({ user, onChanged }: { user: AdminUser; onChanged: () => void }
         </Select>
       </TableCell>
       <TableCell className="text-muted-foreground text-sm">{lastSignIn}</TableCell>
+      <TableCell>
+        <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={user.dailyDigest}
+            onChange={(e) => void setDigest(e.target.checked)}
+            aria-label={`Daily digest for ${user.name ?? user.email}`}
+          />
+          <span className="text-muted-foreground">{user.dailyDigest ? "On" : "Off"}</span>
+        </label>
+      </TableCell>
       <TableCell className="text-right">
         <AlertDialog>
           <AlertDialogTrigger asChild>
