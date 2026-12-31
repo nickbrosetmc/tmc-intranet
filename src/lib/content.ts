@@ -41,6 +41,8 @@ export interface ContentPost {
   editNotes: string | null;
   editRequestedBy: number | null;
   editRequestedAt: string | null;
+  /** The backlog item this post was made from, if any. */
+  backlogItemId: number | null;
   createdAt: string;
   updatedAt: string;
 }

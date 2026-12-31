@@ -80,6 +80,35 @@ PATCH /api/content/posts/:id     partial update. Marking status "completed"
                                  requires reviewerId.
 ```
 
+### Content backlog
+
+Requests clients make, kept until they're posted or dropped. Items are never
+deleted. Never save a transcript here, only the request and its quote.
+
+```
+GET   /api/content/backlog[?includeClosed=1]
+      → { items, clients, emptyBlocks, upcoming, alertDays, today }
+POST  /api/content/backlog       { clientId, idea, request?, eventDate?,
+                                   postByDate?, noDateNeeded?, priority?,
+                                   heavyPromotion?, postCount?, sourceTitle?,
+                                   sourceDate?, sourceUrl?, submissionId? }
+PATCH /api/content/backlog/:id   any of those but submissionId, plus
+                                 status: "new" | "done" | "dropped"
+POST  /api/content/backlog/:id/place     { postId }  fill an empty block
+                                 { postId, replacing: "<its title>" }  take a
+                                 planned post's slot; that post goes back to
+                                 the backlog
+POST  /api/content/backlog/:id/unplace   { postId }  empty it again
+```
+
+- `clientId` is the id in this response's `clients`, not a portal login's.
+- `request` is what the client said, as close to their words as possible.
+- Leave dates out when none were given; the item is flagged for the team.
+- `priority: null` works it out: asked with a date is high, asked without is
+  medium, neither is low. `postCount: null` means the team hasn't set it.
+- Placing counts as a person's approval, so only do it when someone asked.
+  Only a block still titled "Untitled", with no notes, can be filled.
+
 ## Conventions
 
 - All bodies and responses are JSON. Errors: `{ "error": "…" }` with 4xx/5xx.

@@ -8,6 +8,7 @@ import { isResponse, requireTeamSession } from "../../lib/admin";
 import { getDb } from "../../db";
 import { listContentSettings } from "../../db/content";
 import { listAllSubmissions } from "../../db/clientSubmissions";
+import { submissionsInBacklog } from "../../db/backlog";
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const session = await requireTeamSession(request, env);
@@ -21,6 +22,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   return Response.json({
     submissions,
+    inBacklog: await submissionsInBacklog(db, submissions.map((s) => s.id)),
     notifyEmails: settings.client_notify_emails ?? "",
   });
 };

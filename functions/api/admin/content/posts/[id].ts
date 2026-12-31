@@ -6,6 +6,7 @@ import {
   getContentPostById,
   updateContentPost,
 } from "../../../../db/content";
+import { syncItemStatus } from "../../../../db/backlog";
 import type { NewContentPostRow } from "../../../../db/schema";
 import { requiresPillarAndFunnel } from "./index";
 
@@ -52,7 +53,18 @@ export const onRequestPatch: PagesFunction<Env> = async ({ request, env, params 
     );
   }
 
+  if (existing.backlogItemId != null && body.clientId != null && body.clientId !== existing.clientId) {
+    return Response.json(
+      { error: "This post is a client's request from the backlog. Take it off the calendar there first." },
+      { status: 409 },
+    );
+  }
+  // Only placing sets the backlog link.
+  delete body.backlogItemId;
   await updateContentPost(db, id, body);
+  if (existing.backlogItemId != null && merged.status !== existing.status) {
+    await syncItemStatus(db, existing.backlogItemId, { reopened: existing.status === "completed" });
+  }
   return Response.json({ ok: true });
 };
 
@@ -61,6 +73,9 @@ export const onRequestDelete: PagesFunction<Env> = async ({ request, env, params
   if (isResponse(session)) return session;
   const id = parseId(params);
   if (!id) return Response.json({ error: "Invalid id" }, { status: 400 });
-  await deleteContentPost(getDb(env.DB), id);
+  const db = getDb(env.DB);
+  const existing = await getContentPostById(db, id);
+  await deleteContentPost(db, id);
+  if (existing?.backlogItemId != null) await syncItemStatus(db, existing.backlogItemId);
   return Response.json({ ok: true });
 };

@@ -1,5 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
 import {
+  backlogItems,
   contentPosts,
   contentSeedLog,
   expenseCategories,
@@ -182,7 +183,8 @@ export async function updateRecurringClient(
 export type DeleteClientResult =
   | { ok: true }
   | { ok: false; reason: "has_posts"; posts: number }
-  | { ok: false; reason: "has_projects"; projects: number };
+  | { ok: false; reason: "has_projects"; projects: number }
+  | { ok: false; reason: "has_backlog"; items: number };
 
 /**
  * Remove a recurring client.
@@ -211,6 +213,13 @@ export async function deleteRecurringClient(
   // Projects are the client's history too: launch dates analytics rely on.
   const projects = await countProjects(db, id);
   if (projects > 0) return { ok: false, reason: "has_projects", projects };
+  // Requests they made that nobody has posted or dropped yet, or did.
+  const backlog = await db
+    .select({ c: sql<number>`COUNT(*)` })
+    .from(backlogItems)
+    .where(eq(backlogItems.clientId, id))
+    .get();
+  if ((backlog?.c ?? 0) > 0) return { ok: false, reason: "has_backlog", items: backlog!.c };
 
   await db.delete(contentSeedLog).where(eq(contentSeedLog.clientId, id)).run();
   await db.delete(renewalReminders).where(eq(renewalReminders.clientId, id)).run();
