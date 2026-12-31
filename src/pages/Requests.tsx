@@ -15,6 +15,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { useUser } from "@/lib/useUser";
 import { content } from "@/lib/content";
 import { usePollingRefresh } from "@/lib/usePollingRefresh";
+import { BacklogItemDialog } from "@/components/BacklogItemDialog";
+import { backlogApi, type BacklogClient } from "@/lib/backlog";
 import {
   SEVERITY_TONE,
   STATUS_LABELS,
@@ -37,6 +39,7 @@ export function RequestsPage() {
     userState.user.role === "admin";
 
   const [rows, setRows] = useState<AdminSubmission[] | null>(null);
+  const [inBacklog, setInBacklog] = useState<Set<number>>(new Set());
   const [notifyEmails, setNotifyEmails] = useState("");
   const [filter, setFilter] = useState<Filter>("new");
   const [typeFilter, setTypeFilter] = useState<SubmissionType | "all">("all");
@@ -46,6 +49,7 @@ export function RequestsPage() {
     try {
       const d = await submissions.teamList();
       setRows(d.submissions);
+      setInBacklog(new Set(d.inBacklog));
       setNotifyEmails(d.notifyEmails);
     } catch (e) {
       toast.error(`Failed to load: ${(e as Error).message}`);
@@ -165,7 +169,12 @@ export function RequestsPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map((s) => (
-            <SubmissionCard key={s.id} sub={s} onChanged={refresh} />
+            <SubmissionCard
+              key={s.id}
+              sub={s}
+              inBacklog={inBacklog.has(s.id)}
+              onChanged={refresh}
+            />
           ))}
         </div>
       )}
@@ -224,12 +233,16 @@ function NotifyEmailsCard({
 
 function SubmissionCard({
   sub,
+  inBacklog,
   onChanged,
 }: {
   sub: AdminSubmission;
+  inBacklog: boolean;
   onChanged: () => void;
 }) {
   const [notes, setNotes] = useState(sub.adminNotes ?? "");
+  // Loaded when someone sends this to the backlog; opens the form.
+  const [backlogClients, setBacklogClients] = useState<BacklogClient[] | null>(null);
   const isEvent = sub.type === "event";
   const isSupport = sub.type === "support";
 
@@ -251,6 +264,16 @@ function SubmissionCard({
       toast.error(`Save failed: ${(e as Error).message}`);
     }
   }
+
+  async function openBacklogForm() {
+    try {
+      setBacklogClients((await backlogApi.list()).clients);
+    } catch (e) {
+      toast.error(`Couldn't load clients: ${(e as Error).message}`);
+    }
+  }
+  // Only filled in when the portal login belongs to exactly one client.
+  const matches = (backlogClients ?? []).filter((c) => c.portalClientId === sub.clientId);
 
   return (
     <article className="rounded-lg border bg-card p-4 space-y-3">
@@ -339,7 +362,28 @@ function SubmissionCard({
         >
           Save note
         </Button>
+        {!isSupport && (
+          <Button variant="outline" size="sm" onClick={openBacklogForm} disabled={inBacklog}>
+            {inBacklog ? "In content backlog" : "Send to backlog"}
+          </Button>
+        )}
       </div>
+      {backlogClients && (
+        <BacklogItemDialog
+          clients={backlogClients}
+          prefill={{
+            submissionId: sub.id,
+            clientId: matches.length === 1 ? matches[0].id : null,
+            idea: sub.subject,
+            request: sub.details,
+            eventDate: sub.eventDate,
+            sourceTitle: "Client portal request",
+            sourceDate: sub.createdAt.slice(0, 10),
+          }}
+          onClose={() => setBacklogClients(null)}
+          onSaved={onChanged}
+        />
+      )}
     </article>
   );
 }

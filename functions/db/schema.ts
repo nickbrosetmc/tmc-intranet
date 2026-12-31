@@ -130,11 +130,52 @@ export const contentPosts = sqliteTable("content_posts", {
   editNotes: text("edit_notes"),
   editRequestedBy: integer("edit_requested_by").references(() => users.id),
   editRequestedAt: text("edit_requested_at"),
+  /** The backlog item this post was made from. Set by placing, never by a plain edit. */
+  backlogItemId: integer("backlog_item_id").references((): any => backlogItems.id, {
+    onDelete: "set null",
+  }),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 export type ContentPostRow = typeof contentPosts.$inferSelect;
 export type NewContentPostRow = typeof contentPosts.$inferInsert;
+
+/** Content requests waiting to be posted; see migration 0046. */
+export const backlogItems = sqliteTable("backlog_items", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  /** Null only when a meeting couldn't be matched to a client. */
+  clientId: integer("client_id").references((): any => recurringClients.id),
+  idea: text("idea").notNull(),
+  request: text("request"),
+  sourceType: text("source_type", { enum: ["manual", "meeting", "portal", "holiday"] })
+    .notNull()
+    .default("manual"),
+  sourceTitle: text("source_title"),
+  sourceDate: text("source_date"),
+  sourceUrl: text("source_url"),
+  /** The recording's id, for meeting items. */
+  sourceRef: text("source_ref"),
+  submissionId: integer("submission_id").references((): any => clientSubmissions.id, {
+    onDelete: "set null",
+  }),
+  eventDate: text("event_date"),
+  postByDate: text("post_by_date"),
+  noDateNeeded: integer("no_date_needed", { mode: "boolean" }).notNull().default(false),
+  /** The team's choice; null uses the default from src/lib/backlog.ts. */
+  priority: text("priority", { enum: ["high", "medium", "low"] }),
+  heavyPromotion: integer("heavy_promotion", { mode: "boolean" }).notNull().default(false),
+  /** Null until someone sets it; counts as 1. */
+  postCount: integer("post_count"),
+  status: text("status", { enum: ["new", "placed", "approved", "done", "dropped"] })
+    .notNull()
+    .default("new"),
+  statusChangedAt: text("status_changed_at"),
+  createdBy: integer("created_by").references(() => users.id),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+export type BacklogItemRow = typeof backlogItems.$inferSelect;
+export type NewBacklogItemRow = typeof backlogItems.$inferInsert;
 
 export const contentSettings = sqliteTable("content_settings", {
   key: text("key").primaryKey(),

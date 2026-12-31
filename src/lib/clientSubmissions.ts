@@ -127,7 +127,7 @@ export const submissions = {
 
   // Team (any team member can view + manage; recipient editing stays admin)
   teamList: () =>
-    jsonReq<{ submissions: AdminSubmission[]; notifyEmails: string }>(
+    jsonReq<{ submissions: AdminSubmission[]; inBacklog: number[]; notifyEmails: string }>(
       "/api/submissions",
     ),
   update: (

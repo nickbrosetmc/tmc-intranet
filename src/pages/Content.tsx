@@ -4,6 +4,7 @@ import { useUser } from "@/lib/useUser";
 import { usePollingRefresh } from "@/lib/usePollingRefresh";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Toaster } from "@/components/ui/sonner";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -68,9 +69,14 @@ import {
 } from "@/lib/content";
 import { tasksApi, type TaskWithRefs } from "@/lib/tasks";
 import { EditInFinance } from "@/components/EditInFinance";
+import { BacklogView, ReviewView } from "@/components/Backlog";
+import { DEFAULT_ALERT_DAYS, reviewCount } from "@/lib/backlog";
+import { useBacklog } from "@/lib/useBacklog";
 
 const ALL_TABS = [
   { id: "week", label: "This Week", adminOnly: false },
+  { id: "backlog", label: "Backlog", adminOnly: false },
+  { id: "review", label: "Review", adminOnly: false },
   { id: "coverage", label: "Coverage", adminOnly: false },
   { id: "settings", label: "Settings", adminOnly: true },
 ] as const;
@@ -164,8 +170,16 @@ export function ContentPage() {
     setAnchorIso(toIsoDate(startOfWeek(parseIsoDate(p.scheduledDate))));
   }, [focusPostId, d]);
 
+  const backlog = useBacklog();
+  // Placing a backlog item changes the calendar, and completing a post
+  // changes the backlog, so the two reload together.
+  function refreshAll() {
+    void refresh();
+    void backlog.refresh();
+  }
+
   // Live-refresh so the grid reflects teammates' edits without a reload.
-  usePollingRefresh(refresh, { intervalMs: 45_000 });
+  usePollingRefresh(refreshAll, { intervalMs: 45_000 });
 
   if (!d) {
     return <div className="text-muted-foreground text-sm">Loading content pipeline…</div>;
@@ -188,7 +202,11 @@ export function ContentPage() {
         {TABS.map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setTab(t.id);
+              // The week's blocks may have opened since the backlog loaded.
+              if (t.id === "backlog" || t.id === "review") void backlog.refresh();
+            }}
             className={`px-3 py-2 text-sm font-medium transition-colors border-b-2 ${
               tab === t.id
                 ? "border-tmc-gold-dark text-tmc-dark"
@@ -196,6 +214,11 @@ export function ContentPage() {
             }`}
           >
             {t.label}
+            {t.id === "review" && reviewCount(backlog.data) > 0 && (
+              <span className="ml-1.5 rounded bg-tmc-gold/30 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-tmc-dark">
+                {reviewCount(backlog.data)}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -205,14 +228,18 @@ export function ContentPage() {
           d={d}
           anchorIso={anchorIso}
           setAnchorIso={setAnchorIso}
-          onChanged={refresh}
+          onChanged={refreshAll}
           tasksByPost={tasksByPost}
           focusPostId={focusPostId}
           onFocusConsumed={() => setFocusPostId(null)}
         />
       )}
+      {tab === "backlog" && <BacklogView state={backlog} onChanged={refreshAll} />}
+      {tab === "review" && <ReviewView state={backlog} onChanged={refreshAll} />}
       {tab === "coverage" && <CoverageView d={d} />}
-      {tab === "settings" && isAdmin && <SettingsView d={d} onChanged={refresh} />}
+      {tab === "settings" && isAdmin && <SettingsView d={d} onChanged={refreshAll} />}
+
+      <Toaster />
     </div>
   );
 }
@@ -509,6 +536,11 @@ function PostChip({
           <div className="flex flex-wrap gap-1 mt-0.5">
             {pillar && <Pill bg={pillar.color}>{pillar.name}</Pill>}
             {stage && <Pill bg={stage.color}>{stage.name}</Pill>}
+            {post.backlogItemId != null && (
+              <span className="inline-block rounded bg-tmc-gold/30 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-tmc-dark">
+                Client request
+              </span>
+            )}
           </div>
           <div
             className="text-[10px] uppercase tracking-wide mt-0.5 flex items-center justify-between gap-1"
@@ -1162,9 +1194,11 @@ function PostDialog({
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label>Notes</Label>
-            <Input
+            <textarea
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              rows={3}
+              className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
             />
           </div>
         </div>
@@ -1344,6 +1378,7 @@ function SettingsView({ d, onChanged }: { d: ContentDashboard; onChanged: () => 
     <div className="space-y-4">
       <DefaultAssigneeCard d={d} onChanged={onChanged} />
       <DefaultEstMinutesCard d={d} onChanged={onChanged} />
+      <BacklogAlertCard d={d} onChanged={onChanged} />
       <PillarsCard pillars={d.pillars} onChanged={onChanged} />
       <FunnelStagesCard stages={d.funnelStages} onChanged={onChanged} />
       <ClientTargetsCard clients={d.clients} onChanged={onChanged} />
@@ -1405,6 +1440,53 @@ function DefaultEstMinutesCard({
             className="w-24 tabular-nums"
           />
           <span className="text-sm text-muted-foreground">minutes</span>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BacklogAlertCard({ d, onChanged }: { d: ContentDashboard; onChanged: () => void }) {
+  const [value, setValue] = useState(d.settings?.backlog_alert_days ?? String(DEFAULT_ALERT_DAYS));
+
+  async function save() {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 90) {
+      toast.error("Enter 1 to 90 days.");
+      return;
+    }
+    if (String(n) === (d.settings?.backlog_alert_days ?? String(DEFAULT_ALERT_DAYS))) return;
+    try {
+      await content.updateSetting("backlog_alert_days", n);
+      toast.success("Backlog warning updated.");
+      onChanged();
+    } catch (e) {
+      toast.error(`Save failed: ${(e as Error).message}`);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Backlog warning</CardTitle>
+        <p className="text-xs text-muted-foreground mt-1">
+          Backlog items with no slot are flagged on the Review tab this many days before their
+          post by date.
+        </p>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-center gap-2 max-w-xs">
+          <Input
+            type="number"
+            min={1}
+            max={90}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onBlur={save}
+            aria-label="Days before the post by date"
+            className="w-24 tabular-nums"
+          />
+          <span className="text-sm text-muted-foreground">days</span>
         </div>
       </CardContent>
     </Card>

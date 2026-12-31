@@ -112,6 +112,7 @@ export async function removeUser(
     SELECT
       (SELECT COUNT(*) FROM app_launches WHERE user_id = ${id}) +
       (SELECT COUNT(*) FROM content_posts WHERE assigned_to = ${id} OR reviewer_id = ${id} OR edit_requested_by = ${id}) +
+      (SELECT COUNT(*) FROM backlog_items WHERE created_by = ${id}) +
       (SELECT COUNT(*) FROM tasks WHERE assignee_id = ${id} OR created_by = ${id}) +
       (SELECT COUNT(*) FROM time_clock_shifts WHERE user_id = ${id} OR approved_by = ${id}) +
       (SELECT COUNT(*) FROM time_off_requests WHERE user_id = ${id} OR decided_by = ${id}) +

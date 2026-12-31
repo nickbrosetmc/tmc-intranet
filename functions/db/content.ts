@@ -14,6 +14,7 @@ import {
   type PillarRow,
 } from "./schema";
 import type { DB } from "./index";
+import { EMPTY_BLOCK_TITLE, openPostingDays } from "../../src/lib/backlog";
 
 // ─── Pillars ─────────────────────────────────────────────────────────────
 
@@ -252,11 +253,10 @@ export async function seedBlankPostsForCurrentWeek(
       .all();
     if (claimed.length === 0) continue;
 
-    // We own the seed for this client-week. Still respect any posts that
-    // already exist (e.g. posting_days enabled mid-week after manual posts)
-    // so we never double up on real content.
+    // We own the seed for this client-week. Posts may already be there (the
+    // team plans some ahead), so only the posting days still open get a block.
     const existing = await db
-      .select({ id: contentPosts.id })
+      .select({ date: contentPosts.scheduledDate })
       .from(contentPosts)
       .where(
         and(
@@ -266,18 +266,18 @@ export async function seedBlankPostsForCurrentWeek(
         ),
       )
       .all();
-    if (existing.length > 0) continue;
 
-    // Posting days in this week, today onward.
-    const targetIsos = week
-      .filter((d) => days.has(d.code) && d.iso >= todayIso)
-      .map((d) => d.iso);
+    // Posting days in this week still open, today onward.
+    const targetIsos = openPostingDays(
+      week.filter((d) => days.has(d.code)).map((d) => d.iso),
+      existing.map((p) => p.date),
+    ).filter((iso) => iso >= todayIso);
     for (const iso of targetIsos) {
       await db
         .insert(contentPosts)
         .values({
           clientId: c.id,
-          title: "Untitled",
+          title: EMPTY_BLOCK_TITLE,
           scheduledDate: iso,
           status: "idea",
           assignedTo: defaultAssigneeId,
