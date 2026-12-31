@@ -73,10 +73,19 @@ export interface EmptyBlock {
   scheduledDate: string;
 }
 
+/** Any post on the calendar, today or later. */
+export interface UpcomingPost extends BacklogPost {
+  clientId: number;
+  backlogItemId: number | null;
+  /** Early enough to give its slot to something else: see canSwapOut. */
+  canSwap: boolean;
+}
+
 export interface BacklogPayload {
   items: BacklogItem[];
   clients: BacklogClient[];
   emptyBlocks: EmptyBlock[];
+  upcoming: UpcomingPost[];
   alertDays: number;
   /** Today in Central time, so every screen flags the same items. */
   today: string;
@@ -193,6 +202,92 @@ export function reviewCount(data: BacklogPayload | null): number {
   return data.items.filter((i) => flagsFor(i, data.today, data.alertDays).length > 0).length;
 }
 
+const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+/** How far ahead to look for posting days whose blocks haven't opened yet. */
+const LOOKAHEAD_DAYS = 60;
+
+/** Posting days in the weeks whose blocks aren't open yet, still unplanned. */
+function laterPostingDays(postingDays: string | null, planned: string[], today: string): string[] {
+  const codes = new Set((postingDays ?? "").toLowerCase().split(",").map((d) => d.trim()));
+  // Blocks open a week ahead, so this week's and next week's already have.
+  const monday = addDaysYmd(today, 14 - ((dayNumber(today) + 3) % 7));
+  const days: string[] = [];
+  for (let start = monday; start <= addDaysYmd(today, LOOKAHEAD_DAYS); start = addDaysYmd(start, 7)) {
+    const end = addDaysYmd(start, 6);
+    days.push(
+      ...openPostingDays(
+        WEEK.flatMap((code, i) => (codes.has(code) ? [addDaysYmd(start, i)] : [])),
+        planned.filter((d) => d >= start && d <= end),
+      ),
+    );
+  }
+  return days;
+}
+
+/**
+ * Which block each waiting request is suggested for, by post id. Requests go
+ * in backlog order. One that fits an empty block is suggested there. One
+ * that can still wait for a later week's block isn't suggested at all.
+ * Otherwise it's suggested as a swap for the planned post that matters
+ * least: never one with a dated request, or one of the same or higher
+ * priority. A post that isn't a client request counts as low, so a low item
+ * (a post that was itself swapped out, say) never displaces anything. A
+ * request with no date gets a swap when nothing opens up within
+ * `alertDays`. Nothing moves until someone accepts.
+ */
+export function suggestSlots(data: BacklogPayload): Map<number, BacklogItem[]> {
+  const { today, alertDays } = data;
+  const suggested = new Map<number, BacklogItem[]>();
+  const byId = new Map(data.items.map((i) => [i.id, i]));
+  const count = (postId: number) => suggested.get(postId)?.length ?? 0;
+
+  for (const client of data.clients) {
+    const waiting = sortBacklog(data.items).filter(
+      (i) => i.clientId === client.id && isOpenStatus(i.status) && slotsNeeded(i) > 0,
+    );
+    if (waiting.length === 0) continue;
+    const upcoming = data.upcoming.filter((p) => p.clientId === client.id);
+    const free = [
+      ...data.emptyBlocks.filter((b) => b.clientId === client.id).map((b) => ({ id: b.id, date: b.scheduledDate })),
+      ...laterPostingDays(client.postingDays, upcoming.map((p) => p.scheduledDate), today).map((date) => ({
+        id: null,
+        date,
+      })),
+    ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+    for (const item of waiting) {
+      const by = postBy(item) ?? addDaysYmd(today, alertDays);
+      const slot = free.findIndex((s) => s.date <= by);
+      if (slot >= 0) {
+        const [{ id }] = free.splice(slot, 1);
+        if (id != null) suggested.set(id, [item]);
+        continue;
+      }
+      const rank = PRIORITY_RANK[priorityOf(item)];
+      const [post] = upcoming
+        .flatMap((p) => {
+          if (!p.canSwap || p.scheduledDate > by) return [];
+          let theirRank = PRIORITY_RANK.low;
+          if (p.backlogItemId != null) {
+            const theirs = byId.get(p.backlogItemId);
+            if (!theirs || postBy(theirs)) return [];
+            theirRank = PRIORITY_RANK[priorityOf(theirs)];
+          }
+          return theirRank > rank ? [{ ...p, rank: theirRank }] : [];
+        })
+        .sort(
+          (a, b) =>
+            count(a.id) - count(b.id) ||
+            Number(a.status !== "idea") - Number(b.status !== "idea") ||
+            b.rank - a.rank ||
+            (a.scheduledDate > b.scheduledDate ? -1 : 1),
+        );
+      if (post) suggested.set(post.id, [...(suggested.get(post.id) ?? []), item]);
+    }
+  }
+  return suggested;
+}
+
 /** The notes a post starts with, so the client's request travels with it. */
 export function notesFromItem(
   item: Pick<
@@ -201,7 +296,9 @@ export function notesFromItem(
   >,
 ): string {
   const lines: string[] = [];
-  if (item.request?.trim()) lines.push(`Client's request: ${item.request.trim()}`);
+  if (item.request?.trim()) {
+    lines.push(`${item.sourceType === "manual" ? "Request" : "Client's request"}: ${item.request.trim()}`);
+  }
   if (item.eventDate) lines.push(`Event date: ${item.eventDate}`);
   const source = [item.sourceTitle, item.sourceDate].filter(Boolean).join(", ");
   if (source) lines.push(`From: ${source}`);
@@ -287,6 +384,12 @@ export const backlogApi = {
   /** Fills an empty block with the item. */
   place: (id: number, postId: number) =>
     req<{ ok: true }>(`/api/content/backlog/${id}/place`, "POST", { postId }),
+  /**
+   * Gives a planned post's slot to the item. `replacing` is the title that
+   * was on screen, so a post someone has since changed is left alone.
+   */
+  swap: (id: number, postId: number, replacing: string) =>
+    req<{ ok: true }>(`/api/content/backlog/${id}/place`, "POST", { postId, replacing }),
   /** Empties the block again and returns the item to the backlog. */
   unplace: (id: number, postId: number) =>
     req<{ ok: true }>(`/api/content/backlog/${id}/unplace`, "POST", { postId }),

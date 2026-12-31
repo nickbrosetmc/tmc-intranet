@@ -5,7 +5,7 @@
 import type { Env } from "../../../lib/auth";
 import { isResponse, requireTeamSession } from "../../../lib/admin";
 import { getDb, getUserByEmail } from "../../../db";
-import { clientExists, createBacklogItem, listBacklog, listBacklogClients, listEmptyBlocks } from "../../../db/backlog";
+import { clientExists, createBacklogItem, listBacklog, listBacklogClients, listEmptyBlocks, listUpcomingPosts } from "../../../db/backlog";
 import { getSubmissionById } from "../../../db/clientSubmissions";
 import { listContentSettings } from "../../../db/content";
 import { parseBacklogFields } from "../../../lib/backlogFields";
@@ -18,10 +18,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   const db = getDb(env.DB);
   const today = centralNow().ymd;
-  const [items, clients, emptyBlocks, settings] = await Promise.all([
+  const [items, clients, emptyBlocks, upcoming, settings] = await Promise.all([
     listBacklog(db, { includeClosed: new URL(request.url).searchParams.get("includeClosed") === "1" }),
     listBacklogClients(db),
     listEmptyBlocks(db, today),
+    listUpcomingPosts(db, today),
     listContentSettings(db),
   ]);
   const days = Number(settings.backlog_alert_days ?? NaN);
@@ -29,6 +30,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     items,
     clients,
     emptyBlocks,
+    upcoming,
     alertDays: Number.isInteger(days) && days > 0 ? days : DEFAULT_ALERT_DAYS,
     today,
   };

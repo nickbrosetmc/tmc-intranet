@@ -19,6 +19,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -29,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { BacklogItemDialog } from "@/components/BacklogItemDialog";
+import { SuggestionDialog } from "@/components/SuggestionDialog";
 import { statusMeta, type PostStatus } from "@/lib/content";
 import type { BacklogState } from "@/lib/useBacklog";
 import {
@@ -44,11 +46,13 @@ import {
   shortDate,
   slotsNeeded,
   sortBacklog,
+  suggestSlots,
   type BacklogFlag,
   type BacklogItem,
   type BacklogPayload,
   type BacklogPost,
   type BacklogPriority,
+  type UpcomingPost,
 } from "@/lib/backlog";
 
 type ViewProps = {
@@ -199,10 +203,15 @@ function ItemList({
   data: BacklogPayload;
   onChanged: () => void;
 }) {
+  const swapFor = new Map<number, UpcomingPost>();
+  for (const [postId, suggested] of suggestSlots(data)) {
+    const post = data.upcoming.find((p) => p.id === postId && p.canSwap);
+    if (post) for (const i of suggested) swapFor.set(i.id, post);
+  }
   return (
     <ul className="divide-y">
       {items.map((i) => (
-        <ItemRow key={i.id} item={i} data={data} onChanged={onChanged} />
+        <ItemRow key={i.id} item={i} data={data} suggestedSwap={swapFor.get(i.id)} onChanged={onChanged} />
       ))}
     </ul>
   );
@@ -225,14 +234,18 @@ const FLAG_TONE: Record<BacklogFlag, string> = {
 function ItemRow({
   item,
   data,
+  suggestedSwap,
   onChanged,
 }: {
   item: BacklogItem;
   data: BacklogPayload;
+  /** The planned post it could take the slot of, when nothing else is open. */
+  suggestedSwap?: UpcomingPost;
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState<BacklogPost | null>(null);
+  const [swapping, setSwapping] = useState<UpcomingPost | null>(null);
   const [busy, setBusy] = useState(false);
 
   const open = isOpenStatus(item.status);
@@ -242,6 +255,9 @@ function ItemRow({
   const by = postBy(item);
   const needed = slotsNeeded(item);
   const blocks = data.emptyBlocks.filter((b) => b.clientId === item.clientId);
+  const swappable = data.upcoming.filter(
+    (p) => p.canSwap && p.clientId === item.clientId && p.backlogItemId !== item.id,
+  );
   const source = [item.sourceTitle, item.sourceDate && shortDate(item.sourceDate)]
     .filter(Boolean)
     .join(", ");
@@ -312,6 +328,15 @@ function ItemRow({
             )}
           </p>
         )}
+        {suggestedSwap && (
+          <button
+            type="button"
+            className="text-left text-xs font-medium text-tmc-dark underline underline-offset-2 hover:text-tmc-gold-dark"
+            onClick={() => setSwapping(suggestedSwap)}
+          >
+            Suggestion: take {shortDate(suggestedSwap.scheduledDate)} from "{suggestedSwap.title}"
+          </button>
+        )}
         {item.posts.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {item.posts.map((p) => (
@@ -345,7 +370,7 @@ function ItemRow({
                 Place
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="w-64">
               {blocks.length === 0 ? (
                 <p className="px-1.5 py-1 text-xs text-muted-foreground">
                   No empty blocks for this client. Each week's blocks open the week before.
@@ -368,6 +393,15 @@ function ItemRow({
                   </DropdownMenuItem>
                 ))
               )}
+              {swappable.length > 0 && (
+                <DropdownMenuLabel>Swap with a planned post</DropdownMenuLabel>
+              )}
+              {swappable.map((p) => (
+                <DropdownMenuItem key={p.id} onSelect={() => setSwapping(p)}>
+                  <span className="shrink-0">{shortDate(p.scheduledDate)}</span>
+                  <span className="truncate text-xs text-muted-foreground">{p.title}</span>
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -426,6 +460,14 @@ function ItemRow({
           clients={data.clients}
           onClose={() => setEditing(false)}
           onSaved={onChanged}
+        />
+      )}
+      {swapping && (
+        <SuggestionDialog
+          post={swapping}
+          items={[item]}
+          onClose={() => setSwapping(null)}
+          onChanged={onChanged}
         />
       )}
       <AlertDialog open={removing != null} onOpenChange={(o) => !o && setRemoving(null)}>

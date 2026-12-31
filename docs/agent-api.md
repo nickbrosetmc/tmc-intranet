@@ -87,7 +87,7 @@ deleted. Never save a transcript here, only the request and its quote.
 
 ```
 GET   /api/content/backlog[?includeClosed=1]
-      → { items, clients, emptyBlocks, alertDays, today }
+      → { items, clients, emptyBlocks, upcoming, alertDays, today }
 POST  /api/content/backlog       { clientId, idea, request?, eventDate?,
                                    postByDate?, noDateNeeded?, priority?,
                                    heavyPromotion?, postCount?, sourceTitle?,
@@ -95,6 +95,9 @@ POST  /api/content/backlog       { clientId, idea, request?, eventDate?,
 PATCH /api/content/backlog/:id   any of those but submissionId, plus
                                  status: "new" | "done" | "dropped"
 POST  /api/content/backlog/:id/place     { postId }  fill an empty block
+                                 { postId, replacing: "<its title>" }  take a
+                                 planned post's slot; that post goes back to
+                                 the backlog
 POST  /api/content/backlog/:id/unplace   { postId }  empty it again
 ```
 

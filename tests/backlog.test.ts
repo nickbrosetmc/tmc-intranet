@@ -9,7 +9,10 @@ import {
   openPostingDays,
   reviewSections,
   sortBacklog,
+  suggestSlots,
   type BacklogItem,
+  type BacklogPayload,
+  type UpcomingPost,
 } from "../src/lib/backlog.ts";
 
 const TODAY = "2027-01-04";
@@ -98,6 +101,7 @@ test("a post's notes carry the client's request", () => {
     "Client's request: Can you post about our open house?\nEvent date: 2027-01-31\nFrom: Monthly call, 2027-01-01",
   );
   assert.equal(notesFromItem(item({ request: null })), "From the backlog: Open house");
+  assert.equal(notesFromItem(item({ sourceType: "manual", request: "Use the blue photo" })), "Request: Use the blue photo");
 });
 
 test("weekly blocks: only posting days with no post get one", () => {
@@ -111,4 +115,70 @@ test("weekly blocks: only posting days with no post get one", () => {
   assert.deepEqual(openPostingDays(days, [...days, "2027-01-15"]), []);
   // Two posts on one posting day: the second counts as moved.
   assert.deepEqual(openPostingDays(days, ["2027-01-12", "2027-01-12"]), ["2027-01-16"]);
+});
+
+// Posting days Tue and Thu. Today is Monday Jan 4, so blocks are open through
+// Sunday Jan 17; the next ones are Tue Jan 19 and Thu Jan 21.
+function planned(id: number, scheduledDate: string, over: Partial<UpcomingPost> = {}): UpcomingPost {
+  return { id, clientId: 3, title: `Post ${id}`, scheduledDate, status: "idea", backlogItemId: null, canSwap: true, ...over };
+}
+const FULL = [planned(1, "2027-01-05"), planned(2, "2027-01-07"), planned(3, "2027-01-12"), planned(4, "2027-01-14")];
+function suggest(items: BacklogItem[], upcoming: UpcomingPost[], emptyBlocks: BacklogPayload["emptyBlocks"] = []) {
+  const clients = [{ id: 3, name: "Test", isActive: true, postingDays: "tue,thu", portalClientId: null }];
+  const map = suggestSlots({ items, clients, emptyBlocks, upcoming, alertDays: 14, today: TODAY });
+  return [...map].map(([postId, list]) => [postId, list.map((i) => i.id)]);
+}
+
+test("a dated request with every slot full is suggested as a swap, on the latest post in time", () => {
+  assert.deepEqual(suggest([item({ id: 1, postByDate: "2027-01-13" })], FULL), [[3, [1]]]);
+});
+
+test("a request that can wait for a later block isn't suggested", () => {
+  assert.deepEqual(suggest([item({ id: 1, postByDate: "2027-01-22" })], FULL), []);
+  // Unless that later week is already planned too.
+  const further = [...FULL, planned(5, "2027-01-19"), planned(6, "2027-01-21")];
+  assert.deepEqual(suggest([item({ id: 1, postByDate: "2027-01-22" })], further), [[6, [1]]]);
+});
+
+test("an empty block is suggested before a swap", () => {
+  const blocks = [{ id: 9, clientId: 3, scheduledDate: "2027-01-12" }];
+  assert.deepEqual(suggest([item({ id: 1, postByDate: "2027-01-13" })], FULL.slice(0, 2), blocks), [[9, [1]]]);
+});
+
+test("a request with no date is suggested when nothing opens within the warning window", () => {
+  assert.deepEqual(suggest([item({ id: 1 })], FULL), [[4, [1]]]);
+  assert.deepEqual(suggest([item({ id: 1 })], []), []);
+});
+
+test("posts under way, or holding a dated or equal request, keep their slot", () => {
+  const by = { postByDate: "2027-01-13" };
+  const dated = item({ id: 50, eventDate: "2027-01-12", status: "approved", posts: [post] });
+  const undated = item({ id: 51, status: "approved", posts: [post] });
+  const locked = [
+    planned(1, "2027-01-05", { canSwap: false, status: "review" }),
+    planned(3, "2027-01-12", { backlogItemId: 50 }),
+  ];
+  assert.deepEqual(suggest([item({ id: 1, ...by }), dated], locked), []);
+  // An undated medium request gives way to a high one, not to another medium.
+  const holding = [planned(3, "2027-01-12", { backlogItemId: 51 })];
+  assert.deepEqual(suggest([item({ id: 1, ...by }), undated], holding), [[3, [1]]]);
+  assert.deepEqual(suggest([item({ id: 1, ...by, priority: "medium" }), undated], holding), []);
+});
+
+test("two requests are spread over two posts, then share", () => {
+  const by = "2027-01-08";
+  const two = [item({ id: 1, postByDate: by }), item({ id: 2, postByDate: by })];
+  assert.deepEqual(suggest(two, FULL), [[2, [1]], [1, [2]]]);
+  assert.deepEqual(suggest([...two, item({ id: 3, postByDate: by })], FULL), [[2, [1, 3]], [1, [2]]]);
+});
+
+test("an overdue request gets no suggestion, only its flag", () => {
+  assert.deepEqual(suggest([item({ id: 1, postByDate: "2027-01-03" })], FULL), []);
+});
+
+test("a post that was swapped out isn't suggested to displace another", () => {
+  assert.deepEqual(suggest([item({ id: 1, priority: "low" })], FULL), []);
+  // It still gets an empty block when there is one.
+  const blocks = [{ id: 9, clientId: 3, scheduledDate: "2027-01-12" }];
+  assert.deepEqual(suggest([item({ id: 1, priority: "low" })], FULL.slice(0, 2), blocks), [[9, [1]]]);
 });

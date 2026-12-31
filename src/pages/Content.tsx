@@ -70,7 +70,8 @@ import {
 import { tasksApi, type TaskWithRefs } from "@/lib/tasks";
 import { EditInFinance } from "@/components/EditInFinance";
 import { BacklogView, ReviewView } from "@/components/Backlog";
-import { DEFAULT_ALERT_DAYS, reviewCount } from "@/lib/backlog";
+import { SuggestionDialog } from "@/components/SuggestionDialog";
+import { DEFAULT_ALERT_DAYS, reviewCount, suggestSlots, type BacklogItem } from "@/lib/backlog";
 import { useBacklog } from "@/lib/useBacklog";
 
 const ALL_TABS = [
@@ -171,6 +172,10 @@ export function ContentPage() {
   }, [focusPostId, d]);
 
   const backlog = useBacklog();
+  const suggestions = useMemo(
+    () => (backlog.data ? suggestSlots(backlog.data) : new Map<number, BacklogItem[]>()),
+    [backlog.data],
+  );
   // Placing a backlog item changes the calendar, and completing a post
   // changes the backlog, so the two reload together.
   function refreshAll() {
@@ -230,6 +235,7 @@ export function ContentPage() {
           setAnchorIso={setAnchorIso}
           onChanged={refreshAll}
           tasksByPost={tasksByPost}
+          suggestions={suggestions}
           focusPostId={focusPostId}
           onFocusConsumed={() => setFocusPostId(null)}
         />
@@ -252,6 +258,7 @@ function WeekView({
   setAnchorIso,
   onChanged,
   tasksByPost,
+  suggestions,
   focusPostId,
   onFocusConsumed,
 }: {
@@ -260,6 +267,8 @@ function WeekView({
   setAnchorIso: (v: string) => void;
   onChanged: () => void;
   tasksByPost: Map<number, TaskWithRefs[]>;
+  /** Backlog requests suggested for a post's slot, by post id. */
+  suggestions: Map<number, BacklogItem[]>;
   focusPostId: number | null;
   onFocusConsumed: () => void;
 }) {
@@ -382,6 +391,7 @@ function WeekView({
                         d={d}
                         onChanged={onChanged}
                         tasksByPost={tasksByPost}
+                        suggestions={suggestions}
                         focusPostId={focusPostId}
                         onFocusConsumed={onFocusConsumed}
                       />
@@ -418,6 +428,7 @@ function ClientRow({
   d,
   onChanged,
   tasksByPost,
+  suggestions,
   focusPostId,
   onFocusConsumed,
 }: {
@@ -427,9 +438,11 @@ function ClientRow({
   d: ContentDashboard;
   onChanged: () => void;
   tasksByPost: Map<number, TaskWithRefs[]>;
+  suggestions: Map<number, BacklogItem[]>;
   focusPostId: number | null;
   onFocusConsumed: () => void;
 }) {
+  const [openPost, setOpenPost] = useState<ContentPost | null>(null);
   const total = posts.length;
   const target = client.weeklyPostTarget ?? 0;
   const targetMet = total >= target;
@@ -447,17 +460,30 @@ function ClientRow({
         return (
           <td key={iso} className="px-2 py-2 align-top min-w-32">
             <div className="space-y-1">
-              {postsForDay.map((p) => (
-                <PostChip
-                  key={p.id}
-                  post={p}
-                  d={d}
-                  onChanged={onChanged}
-                  tasks={tasksByPost.get(p.id) ?? []}
-                  forceOpen={p.id === focusPostId}
-                  onFocusConsumed={onFocusConsumed}
-                />
-              ))}
+              {postsForDay.map((p) => {
+                const suggested = suggestions.get(p.id)?.length ?? 0;
+                return (
+                  <div key={p.id}>
+                    <PostChip
+                      post={p}
+                      d={d}
+                      onChanged={onChanged}
+                      tasks={tasksByPost.get(p.id) ?? []}
+                      forceOpen={p.id === focusPostId}
+                      onFocusConsumed={onFocusConsumed}
+                    />
+                    {suggested > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setOpenPost(p)}
+                        className="mt-1 w-full rounded-md bg-tmc-gold/30 px-2 py-1 text-left text-[11px] font-semibold text-tmc-dark transition-colors hover:bg-tmc-gold/50"
+                      >
+                        {suggested === 1 ? "1 suggestion" : `${suggested} suggestions`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
               <PostDialog
                 mode="create"
                 d={d}
@@ -472,6 +498,14 @@ function ClientRow({
       })}
       <td className="px-2 py-2 text-right align-top">
         <div className="text-lg font-bold tabular-nums">{total}</div>
+        {openPost && suggestions.has(openPost.id) && (
+          <SuggestionDialog
+            post={openPost}
+            items={suggestions.get(openPost.id) ?? []}
+            onClose={() => setOpenPost(null)}
+            onChanged={onChanged}
+          />
+        )}
       </td>
     </tr>
   );
