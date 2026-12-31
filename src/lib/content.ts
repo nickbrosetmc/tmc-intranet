@@ -102,7 +102,7 @@ export interface ContentSettings {
  */
 export type ContentClient = Pick<
   RecurringClient,
-  "id" | "name" | "isActive" | "weeklyPostTarget" | "postingDays"
+  "id" | "name" | "isActive" | "weeklyPostTarget" | "postingDays" | "postAssigneeId"
 >;
 
 export interface ContentDashboard {

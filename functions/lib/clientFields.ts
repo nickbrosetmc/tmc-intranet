@@ -64,6 +64,14 @@ export function parseClientFields(body: Record<string, unknown>): FieldsResult {
     f.postingDays = (body.postingDays as string | null) || null;
   }
 
+  if (has("postAssigneeId")) {
+    const v = body.postAssigneeId;
+    if (v !== null && (typeof v !== "number" || !Number.isInteger(v) || v < 1)) {
+      return fail("Invalid assignee");
+    }
+    f.postAssigneeId = v as number | null;
+  }
+
   if (has("portalClientId")) {
     const v = body.portalClientId;
     if (v !== null && (typeof v !== "number" || !Number.isInteger(v) || v < 1)) {

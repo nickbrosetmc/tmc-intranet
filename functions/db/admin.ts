@@ -153,6 +153,7 @@ export async function removeUser(
       .set({ revokedAt: sql`CURRENT_TIMESTAMP` })
       .where(and(eq(apiTokens.userId, id), sql`${apiTokens.revokedAt} IS NULL`)),
     db.delete(jobEligibility).where(eq(jobEligibility.userId, id)),
+    db.update(recurringClients).set({ postAssigneeId: null }).where(eq(recurringClients.postAssigneeId, id)),
     db
       .delete(contentSettings)
       .where(and(eq(contentSettings.key, "default_post_assignee_id"), eq(contentSettings.value, String(id)))),

@@ -1,6 +1,7 @@
 import { isResponse, requireAdmin } from "../../../../lib/admin";
 import type { Env } from "../../../../lib/auth";
 import { getDb } from "../../../../db";
+import { listAllUsers } from "../../../../db/admin";
 import { getRecurringClient, updateRecurringClient } from "../../../../db/finance";
 import { financeOwnedIn, parseClientFields } from "../../../../lib/clientFields";
 import { editedInFinance } from "../../../../lib/financeApp";
@@ -33,6 +34,10 @@ export const onRequestPatch: PagesFunction<Env> = async ({ request, env, params 
   const db = getDb(env.DB);
   const existing = await getRecurringClient(db, id);
   if (!existing) return Response.json({ error: "Not found" }, { status: 404 });
+  const assignee = parsed.fields.postAssigneeId;
+  if (assignee != null && !(await listAllUsers(db)).some((u) => u.id === assignee)) {
+    return Response.json({ error: "That person isn't on the team" }, { status: 400 });
+  }
   await updateRecurringClient(db, id, parsed.fields);
   return Response.json({ ok: true });
 };

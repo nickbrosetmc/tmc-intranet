@@ -49,6 +49,7 @@ import { Toaster } from "@/components/ui/sonner";
 import {
   buildAllItems,
   buildItemsForUser,
+  clientAssigneeId,
   clientIdOf,
   clientNameOf,
   groupByClient,
@@ -1110,7 +1111,7 @@ function SendBackDialog({
 }) {
   // Default back to whoever drafted it.
   const [assignTo, setAssignTo] = useState<number | null>(
-    post.assignedTo ?? data.defaultPostAssigneeId ?? null,
+    post.assignedTo ?? clientAssigneeId(data, post.clientId),
   );
   const [notes, setNotes] = useState(post.editNotes ?? "");
   const [busy, setBusy] = useState(false);
@@ -1484,7 +1485,7 @@ function NewPostFromPlaceholderDialog({
         scheduledDate,
         platform: platform.trim() || null,
         status: "idea",
-        assignedTo: data.defaultPostAssigneeId ?? null,
+        assignedTo: clientAssigneeId(data, item.clientId),
         estimatedMinutes: data.defaultPostEstimatedMinutes ?? null,
       });
       toast.success("Post added to the planner.");
