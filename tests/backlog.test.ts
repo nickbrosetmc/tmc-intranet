@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   defaultPriority,
   flagsFor,
+  mergeMention,
   notesFromItem,
   openPostingDays,
   reviewSections,
@@ -125,7 +126,7 @@ function planned(id: number, scheduledDate: string, over: Partial<UpcomingPost> 
 const FULL = [planned(1, "2027-01-05"), planned(2, "2027-01-07"), planned(3, "2027-01-12"), planned(4, "2027-01-14")];
 function suggest(items: BacklogItem[], upcoming: UpcomingPost[], emptyBlocks: BacklogPayload["emptyBlocks"] = []) {
   const clients = [{ id: 3, name: "Test", isActive: true, postingDays: "tue,thu", portalClientId: null }];
-  const map = suggestSlots({ items, clients, emptyBlocks, upcoming, alertDays: 14, today: TODAY });
+  const map = suggestSlots({ items, clients, emptyBlocks, upcoming, alertDays: 14, today: TODAY, lastScan: null });
   return [...map].map(([postId, list]) => [postId, list.map((i) => i.id)]);
 }
 
@@ -181,4 +182,46 @@ test("a post that was swapped out isn't suggested to displace another", () => {
   // It still gets an empty block when there is one.
   const blocks = [{ id: 9, clientId: 3, scheduledDate: "2027-01-12" }];
   assert.deepEqual(suggest([item({ id: 1, priority: "low" })], FULL.slice(0, 2), blocks), [[9, [1]]]);
+});
+
+const MEETING = { title: "Monthly call", date: "2027-01-04" };
+
+test("a later mention adds its words and fills in what was missing", () => {
+  const merged = mergeMention(item({ request: "Push the open house" }), {
+    request: "It's on the 30th",
+    eventDate: "2027-01-30",
+    heavyPromotion: true,
+  }, MEETING);
+  assert.deepEqual(merged, {
+    eventDate: "2027-01-30",
+    heavyPromotion: true,
+    request: "Push the open house\n\nMonthly call, Mon, Jan 4: It's on the 30th",
+  });
+});
+
+test("a changed date replaces the old one and says what it was", () => {
+  const dated = item({ request: "Push it", eventDate: "2027-01-30", postByDate: "2027-01-28" });
+  const later = mergeMention(dated, { request: "Moved to the 6th", eventDate: "2027-02-06", postByDate: "2027-02-04" }, MEETING);
+  assert.equal(later.eventDate, "2027-02-06");
+  assert.equal(later.postByDate, "2027-02-04");
+  assert.match(later.request!, /Moved to the 6th \(event date was Sat, Jan 30, post by date was Thu, Jan 28\)$/);
+  // Moved up past the old post by date: that date no longer makes sense.
+  const sooner = mergeMention(dated, { request: "It's the 20th now", eventDate: "2027-01-20" }, MEETING);
+  assert.equal(sooner.postByDate, null);
+});
+
+test("a mention with nothing new to say about dates leaves them alone", () => {
+  const dated = item({ request: null, eventDate: "2027-01-30" });
+  const merged = mergeMention(dated, { request: "Still on", eventDate: "2027-01-30" }, MEETING);
+  assert.deepEqual(merged, { request: "Monthly call, Mon, Jan 4: Still on" });
+});
+
+test("an item whose every post is after its date is flagged", () => {
+  const on = (scheduledDate: string) => ({ ...post, scheduledDate });
+  const flags = (posts: BacklogItem["posts"]) =>
+    flagsFor(item({ eventDate: "2027-01-10", status: "approved", posts }), TODAY, 14);
+  assert.deepEqual(flags([on("2027-01-12")]), ["slot_late"]);
+  assert.deepEqual(flags([on("2027-01-07")]), []);
+  // A recap after the event is fine when something went out before it.
+  assert.deepEqual(flags([on("2027-01-07"), on("2027-01-12")]), []);
 });

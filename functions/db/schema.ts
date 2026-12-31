@@ -177,6 +177,16 @@ export const backlogItems = sqliteTable("backlog_items", {
 export type BacklogItemRow = typeof backlogItems.$inferSelect;
 export type NewBacklogItemRow = typeof backlogItems.$inferInsert;
 
+/** Recorded meetings the morning scan has read; see migration 0048. */
+export const scannedMeetings = sqliteTable("scanned_meetings", {
+  recordingId: text("recording_id").primaryKey(),
+  title: text("title").notNull(),
+  meetingDate: text("meeting_date").notNull(),
+  itemsAdded: integer("items_added").notNull().default(0),
+  itemsUpdated: integer("items_updated").notNull().default(0),
+  scannedAt: text("scanned_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 export const contentSettings = sqliteTable("content_settings", {
   key: text("key").primaryKey(),
   value: text("value"),

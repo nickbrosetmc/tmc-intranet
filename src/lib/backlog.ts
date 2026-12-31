@@ -89,6 +89,8 @@ export interface BacklogPayload {
   alertDays: number;
   /** Today in Central time, so every screen flags the same items. */
   today: string;
+  /** When the meeting scan last finished (ISO), or null before its first run. */
+  lastScan: string | null;
 }
 
 // ─── Rules ───────────────────────────────────────────────────────────────
@@ -126,6 +128,7 @@ export function slotsNeeded(item: Pick<BacklogItem, "postCount" | "posts">): num
 export type BacklogFlag =
   | "overdue"
   | "due_soon"
+  | "slot_late"
   | "needs_client"
   | "needs_date"
   | "needs_count";
@@ -133,6 +136,7 @@ export type BacklogFlag =
 export const FLAG_LABELS: Record<BacklogFlag, string> = {
   overdue: "Overdue",
   due_soon: "Due soon, no slot",
+  slot_late: "Slot is after its date",
   needs_client: "Needs a client",
   needs_date: "Needs a date",
   needs_count: "Set number of posts",
@@ -145,10 +149,50 @@ export function flagsFor(item: BacklogItem, today: string, alertDays: number): B
   const by = postBy(item);
   if (by && by < today) flags.push("overdue");
   else if (by && slotsNeeded(item) > 0 && by <= addDaysYmd(today, alertDays)) flags.push("due_soon");
+  // Its date moved up after it was placed, say. One post in time is enough.
+  else if (by && item.posts.length > 0 && item.posts.every((p) => p.scheduledDate > by)) flags.push("slot_late");
   if (item.clientId == null) flags.push("needs_client");
   if (!by && !item.noDateNeeded) flags.push("needs_date");
   if (item.heavyPromotion && item.postCount == null) flags.push("needs_count");
   return flags;
+}
+
+const MAX_REQUEST = 5000;
+
+/**
+ * What changes on an item when a later meeting brings it up again. The new
+ * words are added under the old ones. A new date replaces the old one, which
+ * is written into the request so nobody loses track of the change.
+ */
+export function mergeMention(
+  item: Pick<BacklogItem, "request" | "eventDate" | "postByDate">,
+  mention: {
+    request: string;
+    eventDate?: string | null;
+    postByDate?: string | null;
+    heavyPromotion?: boolean;
+  },
+  meeting: { title: string; date: string },
+): Partial<Pick<BacklogItem, "clientId" | "request" | "eventDate" | "postByDate" | "heavyPromotion">> {
+  const out: ReturnType<typeof mergeMention> = {};
+  const was: string[] = [];
+  if (mention.eventDate && mention.eventDate !== item.eventDate) {
+    out.eventDate = mention.eventDate;
+    if (item.eventDate) was.push(`event date was ${shortDate(item.eventDate)}`);
+  }
+  if (mention.postByDate && mention.postByDate !== item.postByDate) {
+    out.postByDate = mention.postByDate;
+    if (item.postByDate) was.push(`post by date was ${shortDate(item.postByDate)}`);
+  } else if (out.eventDate && item.postByDate && item.postByDate > out.eventDate) {
+    // The event moved up past the old post by date, so go by the event.
+    out.postByDate = null;
+    was.push(`post by date was ${shortDate(item.postByDate)}`);
+  }
+  if (mention.heavyPromotion) out.heavyPromotion = true;
+  const changed = was.length > 0 ? ` (${was.join(", ")})` : "";
+  const added = `${meeting.title}, ${shortDate(meeting.date)}: ${mention.request.trim()}${changed}`;
+  out.request = [item.request?.trim(), added].filter(Boolean).join("\n\n").slice(0, MAX_REQUEST);
+  return out;
 }
 
 const PRIORITY_RANK: Record<BacklogPriority, number> = { high: 0, medium: 1, low: 2 };
@@ -182,7 +226,7 @@ export function reviewSections(
   today: string,
   alertDays: number,
 ): ReviewSection[] {
-  const order = ["overdue", "due_soon", "needs_client", "needs_date", "needs_count"] as const;
+  const order = ["overdue", "due_soon", "slot_late", "needs_client", "needs_date", "needs_count"] as const;
   const sections: ReviewSection[] = [
     ...order.map((id) => ({ id, label: FLAG_LABELS[id], items: [] as BacklogItem[] })),
     { id: "recent", label: "Added this week", items: [] },

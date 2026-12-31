@@ -34,6 +34,7 @@ import { SuggestionDialog } from "@/components/SuggestionDialog";
 import { statusMeta, type PostStatus } from "@/lib/content";
 import type { BacklogState } from "@/lib/useBacklog";
 import {
+  addDaysYmd,
   BACKLOG_STATUS_LABELS,
   backlogApi,
   FLAG_LABELS,
@@ -108,6 +109,8 @@ export function BacklogView({ state, onChanged }: ViewProps) {
         </Button>
       </div>
 
+      <ScanStatus data={data} />
+
       <Section title="Open" count={open.length}>
         {open.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -140,24 +143,53 @@ export function ReviewView({ state, onChanged }: ViewProps) {
   const sections = reviewSections(data.items, data.today, data.alertDays);
   if (sections.length === 0) {
     return (
-      <Card>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            Nothing to review. Items show up here when they're new, missing something, or getting
-            close to their post by date.
-          </p>
-        </CardContent>
-      </Card>
+      <div className="space-y-4">
+        <ScanStatus data={data} />
+        <Card>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              Nothing to review. Items show up here when they're new, missing something, or getting
+              close to their post by date.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
   return (
     <div className="space-y-4">
+      <ScanStatus data={data} />
       {sections.map((s) => (
         <Section key={s.id} title={s.label} count={s.items.length}>
           <ItemList items={s.items} data={data} onChanged={onChanged} />
         </Section>
       ))}
     </div>
+  );
+}
+
+/** Days without a finished scan before it's called out. A weekend is fine. */
+const SCAN_STALE_DAYS = 3;
+
+/** When client meetings were last read for requests. Hidden until the first time. */
+function ScanStatus({ data }: { data: BacklogPayload }) {
+  if (!data.lastScan) return null;
+  const when = new Date(data.lastScan).toLocaleString("en-US", {
+    timeZone: "America/Chicago",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  if (data.lastScan.slice(0, 10) >= addDaysYmd(data.today, -SCAN_STALE_DAYS)) {
+    return <p className="text-xs text-muted-foreground">Client meetings last read {when}</p>;
+  }
+  return (
+    <p className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900">
+      Client meetings haven't been read since {when}, so newer requests may be missing. The scan
+      only runs while the Claude app is open on the Mac it was set up on.
+    </p>
   );
 }
 
@@ -226,6 +258,7 @@ const PRIORITY_TONE: Record<BacklogPriority, string> = {
 const FLAG_TONE: Record<BacklogFlag, string> = {
   overdue: "bg-red-100 text-red-800",
   due_soon: "bg-amber-100 text-amber-800",
+  slot_late: "bg-red-100 text-red-800",
   needs_client: "bg-amber-100 text-amber-800",
   needs_date: "bg-amber-100 text-amber-800",
   needs_count: "bg-amber-100 text-amber-800",
