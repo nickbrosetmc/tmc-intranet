@@ -174,16 +174,20 @@ export async function createBacklogItem(
   return row ?? null;
 }
 
+/** The update itself, for running inside a batch. */
+export function updateBacklogItemQuery(db: DB, id: number, data: Partial<NewBacklogItemRow>) {
+  return db
+    .update(backlogItems)
+    .set({ ...data, ...(data.status ? { statusChangedAt: NOW } : {}), updatedAt: NOW })
+    .where(eq(backlogItems.id, id));
+}
+
 export async function updateBacklogItem(
   db: DB,
   id: number,
   data: Partial<NewBacklogItemRow>,
 ): Promise<void> {
-  await db
-    .update(backlogItems)
-    .set({ ...data, ...(data.status ? { statusChangedAt: NOW } : {}), updatedAt: NOW })
-    .where(eq(backlogItems.id, id))
-    .run();
+  await updateBacklogItemQuery(db, id, data).run();
 }
 
 export type PlaceResult = { ok: true } | { ok: false; error: string };

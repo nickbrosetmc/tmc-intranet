@@ -99,6 +99,11 @@ POST  /api/content/backlog/:id/place     { postId }  fill an empty block
                                  planned post's slot; that post goes back to
                                  the backlog
 POST  /api/content/backlog/:id/unplace   { postId }  empty it again
+GET   /api/content/backlog/meetings      what the morning meeting scan needs
+POST  /api/content/backlog/meetings      { recordingId, title, date, items }
+                                 one meeting's requests, saved once, all or
+                                 nothing. See docs/meeting-scan.md.
+POST  /api/content/backlog/meetings/finish   the scan got to the end
 ```
 
 - `clientId` is the id in this response's `clients`, not a portal login's.

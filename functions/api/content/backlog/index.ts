@@ -8,6 +8,7 @@ import { getDb, getUserByEmail } from "../../../db";
 import { clientExists, createBacklogItem, listBacklog, listBacklogClients, listEmptyBlocks, listUpcomingPosts } from "../../../db/backlog";
 import { getSubmissionById } from "../../../db/clientSubmissions";
 import { listContentSettings } from "../../../db/content";
+import { LAST_SCAN_KEY } from "../../../db/meetings";
 import { parseBacklogFields } from "../../../lib/backlogFields";
 import { centralNow } from "../../../lib/digest";
 import { DEFAULT_ALERT_DAYS, type BacklogPayload } from "../../../../src/lib/backlog";
@@ -33,6 +34,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     upcoming,
     alertDays: Number.isInteger(days) && days > 0 ? days : DEFAULT_ALERT_DAYS,
     today,
+    lastScan: settings[LAST_SCAN_KEY] ?? null,
   };
   return Response.json(payload);
 };
