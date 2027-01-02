@@ -116,6 +116,7 @@ export async function buildTasksPayload(
     name: c.name,
     isActive: c.isActive,
     weeklyPostTarget: c.weeklyPostTarget,
+    postAssigneeId: c.postAssigneeId,
   }));
 
   // Count posts per client for the current week. We count ALL statuses

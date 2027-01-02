@@ -890,6 +890,10 @@ function PostDialog({
       ? Number(defaultEstRaw)
       : null;
 
+  const assigneeFor = (clientId: number) =>
+    d.clients.find((c) => c.id === clientId)?.postAssigneeId ?? defaultAssigneeId;
+  const startClientId = post?.clientId ?? defaultClientId ?? tracked[0]?.id ?? 0;
+
   const [open, setOpen] = useState(false);
   // forceOpen comes from a /tasks deep link — flip open=true once, then
   // tell the parent to clear the focused id so re-renders don't keep
@@ -916,14 +920,14 @@ function PostDialog({
     notes: string;
     clearEditNotes: boolean;
   }>({
-    clientId: post?.clientId ?? defaultClientId ?? tracked[0]?.id ?? 0,
+    clientId: startClientId,
     title: post?.title ?? "",
     pillarId: post?.pillarId ?? d.pillars[0]?.id ?? null,
     funnelStageId: post?.funnelStageId ?? d.funnelStages[0]?.id ?? null,
     scheduledDate: post?.scheduledDate ?? defaultDate ?? toIsoDate(new Date()),
     platform: post?.platform ?? "",
     status: post?.status ?? "idea",
-    assignedTo: post?.assignedTo ?? defaultAssigneeId,
+    assignedTo: post?.assignedTo ?? assigneeFor(startClientId),
     reviewerId: post?.reviewerId ?? null,
     estimatedMinutes: post?.estimatedMinutes ?? defaultEstMinutes,
     notes: post?.notes ?? "",
@@ -1062,7 +1066,16 @@ function PostDialog({
             <Label>Client</Label>
             <Select
               value={String(form.clientId || "")}
-              onValueChange={(v) => setForm({ ...form, clientId: Number(v) })}
+              onValueChange={(v) => {
+                const clientId = Number(v);
+                // Follow the client's usual person, unless someone else was picked.
+                const untouched = mode === "create" && form.assignedTo === assigneeFor(form.clientId);
+                setForm({
+                  ...form,
+                  clientId,
+                  assignedTo: untouched ? assigneeFor(clientId) : form.assignedTo,
+                });
+              }}
             >
               <SelectTrigger className="w-full"><SelectValue placeholder="Select client" /></SelectTrigger>
               <SelectContent>
@@ -1415,7 +1428,7 @@ function SettingsView({ d, onChanged }: { d: ContentDashboard; onChanged: () => 
       <BacklogAlertCard d={d} onChanged={onChanged} />
       <PillarsCard pillars={d.pillars} onChanged={onChanged} />
       <FunnelStagesCard stages={d.funnelStages} onChanged={onChanged} />
-      <ClientTargetsCard clients={d.clients} onChanged={onChanged} />
+      <ClientTargetsCard d={d} onChanged={onChanged} />
     </div>
   );
 }
@@ -2002,14 +2015,18 @@ function parseDayCsv(csv: string | null): Set<DayCode> {
   return out;
 }
 
-function ClientTargetsCard({
-  clients,
-  onChanged,
-}: {
-  clients: ContentClient[];
-  onChanged: () => void;
-}) {
-  const active = clients.filter((c) => c.isActive);
+function ClientTargetsCard({ d, onChanged }: { d: ContentDashboard; onChanged: () => void }) {
+  const active = d.clients.filter((c) => c.isActive);
+  const defaultUser = d.userOptions.find((u) => String(u.id) === d.settings?.default_post_assignee_id);
+  async function setAssignee(id: number, postAssigneeId: number | null) {
+    try {
+      await finance.updateClient(id, { postAssigneeId });
+      toast.success("Updated. New posts go to them; ones already made don't change.");
+      onChanged();
+    } catch (e) {
+      toast.error(`Failed: ${(e as Error).message}`);
+    }
+  }
   async function setTarget(id: number, target: number | null) {
     try {
       await finance.updateClient(id, { weeklyPostTarget: target });
@@ -2036,7 +2053,8 @@ function ClientTargetsCard({
           <p className="text-xs text-muted-foreground mt-1">
             Set posts/week to opt a client into the pipeline. Pick the
             fixed days they post on to auto-seed blank slots on the planner
-            each week. Leave days blank for ad-hoc scheduling.
+            each week. Leave days blank for ad-hoc scheduling. New posts go to
+            the person picked here.
           </p>
         </div>
         <EditInFinance label="Add a client in TMC Finance" />
@@ -2048,6 +2066,7 @@ function ClientTargetsCard({
               <TableHead>Client</TableHead>
               <TableHead className="w-24">Posts/wk</TableHead>
               <TableHead>Posting days</TableHead>
+              <TableHead>Assigned to</TableHead>
               <TableHead className="text-right w-24"></TableHead>
             </TableRow>
           </TableHeader>
@@ -2098,6 +2117,26 @@ function ClientTargetsCard({
                         );
                       })}
                     </div>
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      value={c.postAssigneeId == null ? "default" : String(c.postAssigneeId)}
+                      onValueChange={(v) => void setAssignee(c.id, v === "default" ? null : Number(v))}
+                    >
+                      <SelectTrigger className="w-48" aria-label={`Who ${c.name}'s posts go to`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="default">
+                          Default{defaultUser && ` (${defaultUser.name ?? defaultUser.email})`}
+                        </SelectItem>
+                        {d.userOptions.map((u) => (
+                          <SelectItem key={u.id} value={String(u.id)}>
+                            {u.name ?? u.email}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </TableCell>
                   <TableCell className="text-right">
                     {(c.weeklyPostTarget ?? 0) > 0 || days.size > 0 ? (

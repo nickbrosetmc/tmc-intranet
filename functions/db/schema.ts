@@ -338,6 +338,8 @@ export const recurringClients = sqliteTable("recurring_clients", {
   weeklyPostTarget: integer("weekly_post_target"),
   /** Comma-separated lowercase 3-letter day codes (e.g. "tue,fri"); null = no fixed schedule. */
   postingDays: text("posting_days"),
+  /** Who this client's new posts go to; null uses the planner's default. */
+  postAssigneeId: integer("post_assignee_id").references((): any => users.id, { onDelete: "set null" }),
   /** YYYY-MM-DD the agreement was signed. Renewals count from here. */
   signedDate: text("signed_date"),
   /** 6 or 12 (auto-renewing, Terms §3.3), 0 for month-to-month, null if not recorded. */

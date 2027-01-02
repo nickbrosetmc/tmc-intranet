@@ -53,6 +53,8 @@ export interface ClientOption {
   name: string;
   isActive: boolean;
   weeklyPostTarget: number | null;
+  /** Who their new posts go to; null uses defaultPostAssigneeId. */
+  postAssigneeId: number | null;
 }
 
 export interface TasksDashboard {
@@ -280,6 +282,15 @@ export function buildPlaceholders(data: TasksDashboard): WeekItem[] {
   return out;
 }
 
+/** Who a client's posts go to when nobody is picked. */
+export function clientAssigneeId(
+  data: Pick<TasksDashboard, "clientOptions" | "defaultPostAssigneeId">,
+  clientId: number,
+): number | null {
+  const client = data.clientOptions.find((c) => c.id === clientId);
+  return client?.postAssigneeId ?? data.defaultPostAssigneeId;
+}
+
 export function buildItemsForUser(
   data: TasksDashboard,
   userId: number,
@@ -293,13 +304,15 @@ export function buildItemsForUser(
       done: t.status === "completed",
     }));
   for (const p of data.openPosts) {
-    if (effectiveAssigneeId(p, data.defaultPostAssigneeId) !== userId) continue;
+    if (effectiveAssigneeId(p, clientAssigneeId(data, p.clientId)) !== userId) continue;
     items.push({ kind: "post", post: p, dueDate: workDueDate(p.scheduledDate) });
   }
-  // Placeholders only land on the default assignee's list.
-  if (data.defaultPostAssigneeId === userId) {
-    items.push(...buildPlaceholders(data));
-  }
+  // Placeholders land on the list of whoever gets that client's posts.
+  items.push(
+    ...buildPlaceholders(data).filter(
+      (it) => it.kind === "placeholder" && clientAssigneeId(data, it.clientId) === userId,
+    ),
+  );
   return items;
 }
 

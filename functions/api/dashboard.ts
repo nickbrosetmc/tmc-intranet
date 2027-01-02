@@ -135,6 +135,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       name: c.name,
       isActive: c.isActive,
       weeklyPostTarget: c.weeklyPostTarget,
+      postAssigneeId: c.postAssigneeId,
     })),
     weeklyPostsByClient,
     weekStart: ymd(weekStart),

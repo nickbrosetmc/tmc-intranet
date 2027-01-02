@@ -93,6 +93,7 @@ export async function listPlannerClients(db: DB) {
       isActive: recurringClients.isActive,
       weeklyPostTarget: recurringClients.weeklyPostTarget,
       postingDays: recurringClients.postingDays,
+      postAssigneeId: recurringClients.postAssigneeId,
     })
     .from(recurringClients)
     .orderBy(asc(recurringClients.sortOrder), asc(recurringClients.name))
@@ -224,6 +225,7 @@ export async function seedBlankPostsForCurrentWeek(
       id: sql<number>`id`.as("id"),
       name: sql<string>`name`.as("name"),
       postingDays: sql<string | null>`posting_days`.as("posting_days"),
+      postAssigneeId: sql<number | null>`post_assignee_id`.as("post_assignee_id"),
     })
     .from(sql`recurring_clients`)
     .where(sql`is_active = 1 AND posting_days IS NOT NULL AND posting_days != ''`)
@@ -280,7 +282,7 @@ export async function seedBlankPostsForCurrentWeek(
           title: EMPTY_BLOCK_TITLE,
           scheduledDate: iso,
           status: "idea",
-          assignedTo: defaultAssigneeId,
+          assignedTo: c.postAssigneeId ?? defaultAssigneeId,
           estimatedMinutes: defaultEstimatedMinutes,
         })
         .run();

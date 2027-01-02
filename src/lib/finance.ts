@@ -36,6 +36,8 @@ export interface RecurringClient {
   weeklyPostTarget: number | null;
   /** Lowercase 3-letter day codes joined by commas, e.g. "tue,fri". */
   postingDays: string | null;
+  /** Who their new posts go to; null uses the planner's default. */
+  postAssigneeId: number | null;
   /** YYYY-MM-DD the agreement was signed. Renewals count from here. */
   signedDate: string | null;
   /** 6 or 12 (auto-renewing), 0 for month-to-month, null if not recorded. */
